@@ -288,9 +288,10 @@ function markBestPath(node) {
 
 function updateRegime() {
   const rows = curReg === 'All' ? data : data.filter(d => d.Regime === curReg);
-  const cand = C.route === 'HSM'
-    ? ['CT','V_rot','Potentiel_HSM','Th','Nb_eff','C_eq','TF7']
-    : ['T_recuit','V_galva','SPM','CT','V_rot','Potentiel_HSM','CR','Th','Nb_eff','C_eq','TF7'];
+  const baseCand = C.route === 'HSM'
+    ? ['CT','V_rot','Potentiel_HSM','Nb_eff','C_eq','TF7']
+    : ['T_recuit','V_galva','SPM','CT','V_rot','Potentiel_HSM','CR','Nb_eff','C_eq','TF7'];
+  const cand = C.single ? [...baseCand, 'Th'] : baseCand;
   const feats = cand.filter(k => rows.filter(d => !isNaN(d[k])).length >= 0.8 * rows.length);
   curLeaves = [];
   const tree = (rows.length >= C.leaf && feats.length) ? buildTree(rows, feats, 0, []) : null;
