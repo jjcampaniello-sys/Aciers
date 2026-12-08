@@ -93,7 +93,8 @@
       <div><label>Y Axis:</label><select id="ySel" onchange="updateScatter()"></select></div>
     </div>
     <div id="scatterPlot" style="height:440px"></div>
-        <h4 style="margin:14px 0 6px">CART Rules</h4>
+          <h4 style="margin:14px 0 6px">CART Rules &amp; Best Compliance Path</h4>
+    <div id="bestPathBanner" class="best-banner hidden"></div>
     <pre id="treeView" style="background:#f8fafc;border:1px solid #e2e8f0;padding:12px;border-radius:8px;font-family:ui-monospace,monospace;font-size:13px;line-height:1.55;overflow-x:auto;margin-bottom:10px"></pre>
     <div id="rulesTable"></div>
   </div>
@@ -110,6 +111,7 @@
       <div><label>ROT Speed:</label><input type="number" id="s_Vrot" step="0.1"></div>
             <div id="grp_T"><label>Annealing Temp (°C) (blank = optimized):</label><input type="number" id="s_T" step="1"></div>
       <div id="grp_V"><label>Annealing Line Speed (blank = optimized):</label><input type="number" id="s_V" step="1"></div>
+            <div id="grp_SPM"><label>Temper Rolling % (SPM):</label><input type="number" id="s_SPM" step="0.05"></div>
       <div><label>C wt%:</label><input type="number" id="s_C" step="0.001"></div>
       <div><label>Mn wt%:</label><input type="number" id="s_Mn" step="0.01"></div>
       <div><label>Nb wt%:</label><input type="number" id="s_Nb" step="0.001"></div>
@@ -133,7 +135,7 @@
 const FIELDS = [
   {id:'Rp',label:'YS / Rp (MPa)',req:1},{id:'Rm',label:'UTS / Rm (MPa)',req:1},{id:'A',label:'Elongation A (%)'},
   {id:'Th',label:'Final Thickness (mm)',req:1},{id:'CR',label:'Cold Reduction %CR',req:1},{id:'CT',label:'Coiling Temp CT (°C)',req:1},
-  {id:'T_recuit',label:'Annealing Temp (°C)',req:1},{id:'V_galva',label:'Annealing Line Speed',req:1},
+  {id:'T_recuit',label:'Annealing Temp (°C)',req:1},{id:'V_galva',label:'Annealing Line Speed',req:1},  {id:'SPM',label:'Temper Rolling % (SPM)'},
   {id:'V_rot',label:'ROT Speed'},{id:'Nb',label:'Nb (wt%)'},{id:'Ti',label:'Ti (wt%)'},{id:'N',label:'N (wt%)'},
   {id:'C',label:'C (wt%)'},{id:'Mn',label:'Mn (wt%)'},{id:'Dir',label:'Test Direction'},{id:'CoilID',label:'Coil ID (ideally unique per coil)'},
     {id:'Si',label:'Si (wt%)'},{id:'Cr',label:'Cr (wt%)'},{id:'Mo',label:'Mo (wt%)'},{id:'B',label:'B (wt%)'},
@@ -156,6 +158,7 @@ function toggleRoute() {
   $('simTitle').innerText = isHSM ? '5. Simulator: Hot-Rolled Properties Prediction' : '5. Simulator: Optimal Annealing Setpoint';
   $('simBtn').innerText = isHSM ? 'Predict Properties (Rp, Rm, A)' : 'Calculate Setpoint';
     $('grp_T').classList.toggle('hidden', isHSM);
+    $('grp_SPM').classList.toggle('hidden', isHSM);
   if (wb) parseSheet();
 }
 
@@ -253,7 +256,7 @@ function render() {
 
        const nc = (C.route === 'HSM'
     ? ['CT','V_rot','Potentiel_HSM','Th','Nb_eff','C_eq','Pos','TF7','A']
-    : ['T_recuit','V_galva','CT','V_rot','Potentiel_HSM','CR','Th','Nb_eff','C_eq','Pos','TF7','A']
+        : ['T_recuit','V_galva','SPM','CT','V_rot','Potentiel_HSM','CR','Th','Nb_eff','C_eq','Pos','TF7','A']
   ).filter(k => data.some(d => !isNaN(d[k])));
   ['xSel','ySel'].forEach((id, idx) => { $(id).innerHTML = nc.map(k => `<option>${k}</option>`).join(''); $(id).selectedIndex = Math.min(idx, nc.length-1); });
 
@@ -266,20 +269,56 @@ function render() {
 
 function selectReg(r, btn) { curReg = r; document.querySelectorAll('.tab').forEach(b => b.classList.remove('active')); btn.classList.add('active'); updateRegime(); }
 
+function markBestPath(node) {
+  if (!node) return null;
+  if (!node.feat) {
+    node.bestRate = node.okRate;
+    node.bestN = node.n;
+    return node;
+  }
+  const L = markBestPath(node.left);
+  const R = markBestPath(node.right);
+  const takeL = (L.bestRate > R.bestRate + 1e-6) || (Math.abs(L.bestRate - R.bestRate) <= 1e-6 && L.bestN >= R.bestN);
+  const win = takeL ? L : R;
+  node.bestRate = win.bestRate;
+  node.bestN = win.bestN;
+  node.bestSide = takeL ? 'L' : 'R';
+  return node;
+}
+
 function updateRegime() {
   const rows = curReg === 'All' ? data : data.filter(d => d.Regime === curReg);
   const cand = C.route === 'HSM'
     ? ['CT','V_rot','Potentiel_HSM','Th','Nb_eff','C_eq','TF7']
-    : ['T_recuit','V_galva','CT','V_rot','Potentiel_HSM','CR','Th','Nb_eff','C_eq','TF7'];
-
+    : ['T_recuit','V_galva','SPM','CT','V_rot','Potentiel_HSM','CR','Th','Nb_eff','C_eq','TF7'];
   const feats = cand.filter(k => rows.filter(d => !isNaN(d[k])).length >= 0.8 * rows.length);
   curLeaves = [];
   const tree = (rows.length >= C.leaf && feats.length) ? buildTree(rows, feats, 0, []) : null;
   const tot = rows.length || 1;
-  $('treeView').style.display = tree ? 'block' : 'none';
-  if (tree) $('treeView').innerText = renderTreeText(tree, tot);
+  const banner = $('bestPathBanner');
+
+  if (tree) {
+    markBestPath(tree);
+    $('treeView').style.display = 'block';
+    $('treeView').innerHTML = renderTreeHTML(tree, tot, '', true, '', true);
+    const bestLeaf = [...curLeaves].sort((a,b) => (b.okRate - a.okRate) || (b.n - a.n))[0];
+    if (bestLeaf) {
+      banner.classList.remove('hidden');
+      banner.innerHTML = `<strong>Best Compliance Route (${bestLeaf.pOK}% Compliant | ${bestLeaf.n}/${tot} coils):</strong> ${esc(bestLeaf.rule || 'All coils (no split)')}`;
+    } else {
+      banner.classList.add('hidden');
+    }
+  } else {
+    $('treeView').style.display = 'none';
+    banner.classList.add('hidden');
+  }
+
+  const bestRule = curLeaves.length ? [...curLeaves].sort((a,b) => (b.okRate - a.okRate) || (b.n - a.n))[0].rule : null;
   $('rulesTable').innerHTML = curLeaves.length ? `<table><tr><th>CART Rule</th><th>Coils</th><th>%</th><th>Main Status</th><th>% Compliant</th><th>% Soft</th><th>% Hard</th></tr>` +
-    curLeaves.sort((a,b) => b.n - a.n).map(l => `<tr><td>${l.rule || 'All'}</td><td>${l.n}</td><td>${(100*l.n/tot).toFixed(1)}%</td><td><b>${l.top}</b></td><td>${l.pOK}%</td><td>${l.pDoux}%</td><td>${l.pDur}%</td></tr>`).join('') + `</table>` : '<p>Insufficient data for CART.</p>';
+    curLeaves.sort((a,b) => (b.okRate - a.okRate) || (b.n - a.n)).map(l => {
+      const isBest = l.rule === bestRule;
+      return `<tr class="${isBest ? 'best-row' : ''}"><td>${esc(l.rule || 'All')}</td><td>${l.n}</td><td>${(100*l.n/tot).toFixed(1)}%</td><td><b>${l.top}</b></td><td>${l.pOK}%</td><td>${l.pDoux}%</td><td>${l.pDur}%</td></tr>`;
+    }).join('') + `</table>` : '<p>Insufficient data for CART.</p>';
   updateScatter();
 }
 
@@ -306,40 +345,44 @@ function buildTree(rows, feats, depth, conds) {
       }
     });
   }
-  const pOK = (100*rows.filter(r=>r.Statut===ST.OK).length/n).toFixed(0);
+  const okRate = rows.filter(r=>r.Statut===ST.OK).length / n;
+  const pOK = (100*okRate).toFixed(0);
   const pDoux = (100*rows.filter(r=>r.Statut===ST.DOUX).length/n).toFixed(0);
   const pDur = (100*rows.filter(r=>r.Statut===ST.DUR).length/n).toFixed(0);
   if (best.gain > 0.005) {
     return {
-      n, pOK, pDoux, pDur, feat: best.f, thr: best.thr,
+      n, okRate, pOK, pDoux, pDur, feat: best.f, thr: best.thr,
       left: buildTree(best.L, feats, depth+1, [...conds, `${best.f} ≤ ${best.thr.toFixed(2)}`]),
       right: buildTree(best.R, feats, depth+1, [...conds, `${best.f} > ${best.thr.toFixed(2)}`])
     };
   } else {
-    const leaf = {rule:conds.join(' AND '), n, top:counts[0][0], pOK, pDoux, pDur};
+    const leaf = {rule:conds.join(' AND '), n, okRate, top:counts[0][0], pOK, pDoux, pDur};
     curLeaves.push(leaf);
     return leaf;
   }
 }
 
-function renderTreeText(node, tot, prefix = '', isLast = true, label = '') {
+function renderTreeHTML(node, tot, prefix = '', isLast = true, label = '', onBest = false) {
   const conn = label ? (isLast ? '└── ' : '├── ') : '';
   const nextPref = label ? prefix + (isLast ? '    ' : '│   ') : '';
+  const style = onBest ? 'font-weight:700;color:#15803d;' : '';
   if (node.feat) {
-    const head = label
+    const rawHead = label
       ? `${prefix}${conn}${label} (n = ${node.n} | Compliant: ${node.pOK}%)`
       : `Root (n = ${node.n} | Compliant: ${node.pOK}% | Soft: ${node.pDoux}% | Hard: ${node.pDur}%)`;
+    const head = `<span style="${style}">${esc(rawHead)}</span>`;
     return [
       head,
-      renderTreeText(node.left, tot, nextPref, false, `${node.feat} ≤ ${node.thr.toFixed(2)}`),
-      renderTreeText(node.right, tot, nextPref, true, `${node.feat} > ${node.thr.toFixed(2)}`)
+      renderTreeHTML(node.left, tot, nextPref, false, `${node.feat} ≤ ${node.thr.toFixed(2)}`, onBest && node.bestSide === 'L'),
+      renderTreeHTML(node.right, tot, nextPref, true, `${node.feat} > ${node.thr.toFixed(2)}`, onBest && node.bestSide === 'R')
     ].join('\n');
   }
   const pct = (100 * node.n / tot).toFixed(1);
-  const leafInfo = `──► [${node.top}] n = ${node.n} (${pct}%) | OK: ${node.pOK}% | Soft: ${node.pDoux}% | Hard: ${node.pDur}%`;
-  return label ? `${prefix}${conn}${label}  ${leafInfo}` : `All Coils  ${leafInfo}`;
+  const badge = onBest ? ' [BEST ROUTE]' : '';
+  const leafInfo = `──► [${node.top}] n = ${node.n} (${pct}%) | OK: ${node.pOK}% | Soft: ${node.pDoux}% | Hard: ${node.pDur}%${badge}`;
+  const rawLine = label ? `${prefix}${conn}${label}  ${leafInfo}` : `All Coils  ${leafInfo}`;
+  return `<span style="${style}">${esc(rawLine)}</span>`;
 }
-
 
 function updateScatter() {
   const xk = $('xSel').value, yk = $('ySel').value;
@@ -348,7 +391,7 @@ function updateScatter() {
     const p = rows.filter(d => d.Statut === st);
     return {x:p.map(d=>d[xk]), y:p.map(d=>d[yk]), mode:'markers', type:'scatter', name:`${st} (${p.length})`,
       marker:{color:COLORS[st], size:8, opacity:0.85},
-      text:p.map(d => `${d.CoilID ? 'Coil '+d.CoilID+'<br>' : ''}Rp ${d.Rp} | Rm ${d.Rm}${isNaN(d.A) ? '' : ' | A '+d.A+'%'}<br>Th ${d.Th} | CT ${d.CT}${C.route === 'HSM' ? '' : ` | CR ${d.CR} | T ${d.T_recuit} | V ${d.V_galva}`}`)};
+           text:p.map(d => `${d.CoilID ? 'Coil '+d.CoilID+'<br>' : ''}Rp ${d.Rp} | Rm ${d.Rm}${isNaN(d.A) ? '' : ' | A '+d.A+'%'}<br>Th ${d.Th} | CT ${d.CT}${C.route === 'HSM' ? '' : ` | CR ${d.CR} | T ${d.T_recuit} | V ${d.V_galva}${isNaN(d.SPM) ? '' : ' | SPM '+d.SPM+'%'}`}`)};
   });
   Plotly.newPlot('scatterPlot', traces, {margin:{t:30,l:55,r:20,b:50}, xaxis:{title:xk}, yaxis:{title:yk}, hovermode:'closest'});
 }
@@ -357,7 +400,7 @@ function fillFromCoil() {
   const idx = $('coilSel').value; if (idx === '') return;
   const d = data[+idx];
   const set = (id, v) => $(id).value = isNaN(v) ? '' : v;
-  set('s_Th', d.Th); set('s_CR', d.CR); set('s_CT', d.CT); set('s_Vrot', d.V_rot);
+     set('s_Th', d.Th); set('s_CR', d.CR); set('s_CT', d.CT); set('s_Vrot', d.V_rot); set('s_SPM', d.SPM);
   set('s_C', d.C); set('s_Mn', d.Mn); set('s_Nb', d.Nb); set('s_Ti', d.Ti); set('s_N', d.N); set('s_Pos', d.Pos); set('s_TF7', d.TF7);
   set('s_Si', d.Si); set('s_Cr', d.Cr); set('s_Mo', d.Mo); set('s_B', d.B);
   set('s_T', ''); set('s_V', '');
@@ -484,7 +527,7 @@ function simulate() {
   if (!data.length) { out.innerText = 'Please run the analysis first.'; return; }
   const isHSM = C.route === 'HSM';
   const v = id => parseFloat($(id).value);
-    const inp = {Th:v('s_Th'), CR:v('s_CR'), CT:v('s_CT'), V_rot:v('s_Vrot'), T_recuit:v('s_T'), V_galva:v('s_V'), C:v('s_C'), Mn:v('s_Mn'), Si:v('s_Si'), Cr:v('s_Cr'), Mo:v('s_Mo'), B:v('s_B'), Nb:v('s_Nb'), Ti:v('s_Ti'), N:v('s_N'), Pos:v('s_Pos'), TF7:v('s_TF7')};
+      const inp = {Th:v('s_Th'), CR:v('s_CR'), CT:v('s_CT'), V_rot:v('s_Vrot'), T_recuit:v('s_T'), V_galva:v('s_V'), SPM:v('s_SPM'), C:v('s_C'), Mn:v('s_Mn'), Si:v('s_Si'), Cr:v('s_Cr'), Mo:v('s_Mo'), B:v('s_B'), Nb:v('s_Nb'), Ti:v('s_Ti'), N:v('s_N'), Pos:v('s_Pos'), TF7:v('s_TF7')};
   if (isNaN(inp.Th) || isNaN(inp.CT) || (!isHSM && isNaN(inp.CR))) {
     out.innerText = isHSM ? 'Please enter Th and CT.' : 'Please enter Th, %CR and CT.'; return;
   }
@@ -501,7 +544,7 @@ function simulate() {
 
     const candFeats = isHSM
     ? ['CT','V_rot','Th','Nb_eff','C_eq','Pos','TF7']
-    : ['T_recuit','V_galva','CT','V_rot','CR','Th','Nb_eff','C_eq','Pos','TF7'];
+        : ['T_recuit','V_galva','SPM','CT','V_rot','CR','Th','Nb_eff','C_eq','Pos','TF7'];
 
   const f = candFeats.filter(c => (!isHSM && (c === 'T_recuit' || c === 'V_galva')) ? cov(c) >= .8 : !isNaN(inp[c]) && cov(c) >= .8);
 
@@ -625,7 +668,7 @@ function simulate() {
       }
     } else t += `ℹ️ HSM Potential = ${inp.Potentiel_HSM.toFixed(3)} (insufficient historical data to benchmark).\n`;
   }
-  const outside = (isHSM ? ['Th','CT','V_rot','Nb_eff','C_eq'] : ['Th','CR','CT','V_rot','Nb_eff','C_eq']).filter(c => !isNaN(inp[c])).filter(c => {
+    const outside = (isHSM ? ['Th','CT','V_rot','Nb_eff','C_eq'] : ['Th','CR','CT','V_rot','SPM','Nb_eff','C_eq']).filter(c => !isNaN(inp[c])).filter(c => {
     const a = pool.map(d => d[c]).filter(x => !isNaN(x)); return a.length > 20 && (inp[c] < quant(a, .025) || inp[c] > quant(a, .975));
   });
   if (outside.length) t += `⚠️ Outside historical range (2.5–97.5%): ${outside.join(', ')} → extrapolation.\n`;
