@@ -291,7 +291,9 @@ function updateRegime() {
   const baseCand = C.route === 'HSM'
     ? ['CT','V_rot','Potentiel_HSM','Nb_eff','C_eq','TF7']
     : ['T_recuit','V_galva','SPM','CT','V_rot','Potentiel_HSM','CR','Nb_eff','C_eq','TF7'];
-  const cand = C.single ? [...baseCand, 'Th'] : baseCand;
+    const cand = C.route === 'HSM'
+    ? ['CT', 'V_rot', 'TF7']
+    : ['T_recuit', 'V_galva', 'SPM', 'CT', 'V_rot', 'CR', 'TF7'];
   const feats = cand.filter(k => rows.filter(d => !isNaN(d[k])).length >= 0.8 * rows.length);
   curLeaves = [];
   const tree = (rows.length >= C.leaf && feats.length) ? buildTree(rows, feats, 0, []) : null;
