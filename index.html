@@ -30,6 +30,12 @@
   .tabs { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
   .tab { width:auto; background:#e2e8f0; color:#0f172a; margin:0; padding:7px 14px; }
   .tab.active { background:#0f172a; color:#fff; }
+    .diag-item { padding:10px 12px; border-radius:8px; margin-bottom:8px; font-size:13.5px; line-height:1.45; }
+  .diag-crit { background:#fee2e2; border-left:5px solid #dc2626; color:#7f1d1d; }
+  .diag-warn { background:#fef9c3; border-left:5px solid #d97706; color:#78350f; }
+  .diag-ok   { background:#dcfce7; border-left:5px solid #16a34a; color:#14532d; }
+  .audit-log { background:#f1f5f9; padding:10px 12px; border-radius:8px; font-family:ui-monospace, monospace; font-size:12.5px; color:#334155; margin-top:8px; white-space:pre-line; }
+
 </style>
 </head>
 <body>
@@ -85,6 +91,11 @@
     <div id="kpis" class="kpi-row"></div>
     <div id="regimeTable"></div>
   </div>
+  <div class="card" style="border-left:5px solid #2563eb">
+    <h3>2b. Automated Metallurgical Diagnosis &amp; Data Audit</h3>
+    <div id="diagList"></div>
+    <div id="auditLogBox" class="audit-log"></div>
+  </div>
 
   <div class="card">
     <h3>4. CART Tree &amp; Operating Window</h3>
@@ -113,6 +124,9 @@
             <div id="grp_T"><label>Annealing Temp (°C) (blank = optimized):</label><input type="number" id="s_T" step="1"></div>
       <div id="grp_V"><label>Annealing Line Speed (blank = optimized):</label><input type="number" id="s_V" step="1"></div>
             <div id="grp_SPM"><label>Temper Rolling % (SPM):</label><input type="number" id="s_SPM" step="0.05"></div>
+            <div id="grp_Tcool"><label>Post-Cooling Temp (°C):</label><input type="number" id="s_Tcool" step="1"></div>
+      <div id="grp_Tzinc"><label>Zinc Pot Temp (°C):</label><input type="number" id="s_Tzinc" step="1"></div>
+
       <div><label>C wt%:</label><input type="number" id="s_C" step="0.001"></div>
       <div><label>Mn wt%:</label><input type="number" id="s_Mn" step="0.01"></div>
       <div><label>Nb wt%:</label><input type="number" id="s_Nb" step="0.001"></div>
@@ -126,7 +140,8 @@
       <div><label>Hot Rolling Temp (TEMP_START_F7):</label><input type="number" id="s_TF7" step="1"></div>
     </div>
     <button id="simBtn" onclick="simulate()" style="background:#16a34a">Calculate Setpoint</button>
-    <div id="simOut" class="box" style="margin-top:15px;display:none"></div>
+        <div id="simOut" class="box" style="margin-top:15px;display:none"></div>
+    <div id="simProfile" style="margin-top:14px;overflow-x:auto"></div>
     <div id="simTab" style="margin-top:14px;overflow-x:auto"></div>
   </div>
 </div>
@@ -137,6 +152,7 @@ const FIELDS = [
   {id:'Rp',label:'YS / Rp (MPa)',req:1},{id:'Rm',label:'UTS / Rm (MPa)',req:1},{id:'A',label:'Elongation A (%)'},
   {id:'Th',label:'Final Thickness (mm)',req:1},{id:'CR',label:'Cold Reduction %CR',req:1},{id:'CT',label:'Coiling Temp CT (°C)',req:1},
   {id:'T_recuit',label:'Annealing Temp (°C)',req:1},{id:'V_galva',label:'Annealing Line Speed',req:1},  {id:'SPM',label:'Temper Rolling % (SPM)'},
+    {id:'T_cool',label:'Post-Cooling Temp (°C) (Optional)'},{id:'T_zinc',label:'Zinc Pot Temp (°C) (Optional)'},
   {id:'V_rot',label:'ROT Speed'},{id:'Nb',label:'Nb (wt%)'},{id:'Ti',label:'Ti (wt%)'},{id:'N',label:'N (wt%)'},
   {id:'C',label:'C (wt%)'},{id:'Mn',label:'Mn (wt%)'},{id:'Dir',label:'Test Direction'},{id:'CoilID',label:'Coil ID (ideally unique per coil)'},
     {id:'Si',label:'Si (wt%)'},{id:'Cr',label:'Cr (wt%)'},{id:'Mo',label:'Mo (wt%)'},{id:'B',label:'B (wt%)'},
@@ -160,6 +176,8 @@ function toggleRoute() {
   $('simBtn').innerText = isHSM ? 'Predict Properties (Rp, Rm, A)' : 'Calculate Setpoint';
     $('grp_T').classList.toggle('hidden', isHSM);
     $('grp_SPM').classList.toggle('hidden', isHSM);
+      $('grp_Tcool').classList.toggle('hidden', isHSM);
+    $('grp_Tzinc').classList.toggle('hidden', isHSM);
   if (wb) parseSheet();
 }
 
@@ -207,6 +225,9 @@ route:$('c_route').value, grade:$('c_grade').value
 const reqIds = C.route === 'HSM' ? ['Rp','Rm','Th','CT'] : ['Rp','Rm','Th','CR','CT','T_recuit','V_galva'];
 const dirMapped = !!$('map_Dir').value;
 all = [];
+  const seenKeys = new Set();
+let dupCount = 0;
+
 raw.forEach(row => {
 const it = {};
 FIELDS.forEach(f => {
@@ -217,6 +238,13 @@ else it[f.id] = col ? parseFloat(String(row[col]).replace(',', '.')) : NaN;
 });
 if (reqIds.some(id => isNaN(it[id]))) return;
 if (dirMapped && it.Dir !== C.dir) return;
+  if (it.CoilID) {
+  const posKey = isNaN(it.Pos) ? 'NA' : Math.round(it.Pos);
+  const uKey = `${it.CoilID}_${it.Dir}_${posKey}`;
+  if (seenKeys.has(uKey)) { dupCount++; return; }
+  seenKeys.add(uKey);
+}
+
 const doux = it.Rp < C.rp, dur = it.Rm > C.rm, duct = !isNaN(it.A) && it.A <= C.a;
 const n = doux + dur + duct;
 it.Statut = n > 1 ? ST.MULT : doux ? ST.DOUX : dur ? ST.DUR : duct ? ST.DUCT : ST.OK;
@@ -235,7 +263,68 @@ all.push(it);
 data = all;
 C.hasA = data.some(d => !isNaN(d.A));
 if (!data.length) return alert('No valid rows found for this direction and route.');
+rendeconst auditLines = [];
+if (dupCount > 0) auditLines.push(`ℹ️ Deduplication: ${dupCount} duplicate re-test rows removed (same CoilID, direction, and position) to prevent rejection inflation.`);
+[
+  {id:'V_rot', label:'HSM ROT Cooling Rate'},
+  {id:'T_cool', label:'Post-Cooling Temp'},
+  {id:'T_zinc', label:'Zinc Pot Temp'}
+].forEach(s => {
+  if (!$('map_'+s.id).value) { auditLines.push(`⚪ ${s.label}: not mapped in Column Mapping.`); return; }
+  const nonZero = data.filter(d => !isNaN(d[s.id]) && d[s.id] > 0).length;
+  if (nonZero < data.length * 0.5) {
+    data.forEach(d => { d[s.id] = NaN; });
+    auditLines.push(`⚠️ ${s.label}: excluded from modeling (${Math.round((1 - nonZero/data.length)*100)}% zero or missing values).`);
+  } else {
+    auditLines.push(`✅ ${s.label}: active (${nonZero}/${data.length} valid coils).`);
+  }
+});
+data.forEach(it => {
+  it.Potentiel_HSM = (!isNaN(it.V_rot) && it.V_rot > 0 && it.CT > 400) ? it.V_rot / (it.CT - 400) : NaN;
+});
+runAutomatedDiagnosis(data, auditLines);
 render();
+}
+
+function runAutomatedDiagnosis(rows, auditLines) {
+  const diags = [];
+  if (C.route === 'GALVA') {
+    const lowSPM = rows.filter(d => !isNaN(d.SPM) && d.SPM > 0 && d.SPM <= 0.85);
+    if (lowSPM.length >= 5) {
+      const okPct = Math.round(lowSPM.filter(d => d.Statut === ST.OK).length / lowSPM.length * 100);
+      if (okPct < 40) diags.push({cls:'diag-crit', text:`<strong>CRITICAL — Skin-Pass Under-Rolling Lock (SPM ≤ 0.85%):</strong> ${lowSPM.length} coils processed with SPM ≤ 0.85% achieve only <b>${okPct}% compliance</b>. Enforce a hard floor of <b>SPM ≥ 0.90%</b>.`});
+    }
+    const highSPM = rows.filter(d => !isNaN(d.SPM) && d.SPM >= 1.75);
+    if (highSPM.length >= 5) {
+      const failPct = Math.round(highSPM.filter(d => d.Statut === ST.DUCT || d.Statut === ST.DUR).length / highSPM.length * 100);
+      if (failPct > 35) diags.push({cls:'diag-warn', text:`<strong>WARNING — Skin-Pass Saturation (SPM ≥ 1.75%):</strong> ${failPct}% of coils with SPM ≥ 1.75% fail on ductility or high Rm. Cap fixed SPM setpoint between <b>1.00% and 1.40%</b>.`});
+    }
+    const ths = rows.map(d => d.Th).sort((a,b) => a-b);
+    const medTh = ths[Math.floor(ths.length / 2)];
+    const light = rows.filter(d => d.Th <= medTh), heavy = rows.filter(d => d.Th > medTh);
+    if (light.length >= 10 && heavy.length >= 10) {
+      const avgT_l = light.reduce((s,d) => s+d.T_recuit, 0)/light.length, avgT_h = heavy.reduce((s,d) => s+d.T_recuit, 0)/heavy.length;
+      const avgV_l = light.reduce((s,d) => s+d.V_galva, 0)/light.length, avgV_h = heavy.reduce((s,d) => s+d.V_galva, 0)/heavy.length;
+      if (avgT_h < avgT_l - 10 && avgV_h > avgV_l + 5) {
+        diags.push({cls:'diag-crit', text:`<strong>CRITICAL — Thermal Practice Inversion Across Thickness:</strong> Heavier gauges (&gt; ${medTh.toFixed(2)} mm) are annealed colder (<b>${avgT_h.toFixed(0)}°C</b> vs ${avgT_l.toFixed(0)}°C) and run faster (<b>${avgV_h.toFixed(0)}</b> vs ${avgV_l.toFixed(0)} m/min) than lighter gauges, causing incomplete recrystallization (Soft Rejects). Split fixed recipes around <b>${medTh.toFixed(2)} mm</b>.`});
+      }
+    }
+    const hotCool = rows.filter(d => !isNaN(d.T_cool) && d.T_cool >= 485);
+    if (hotCool.length >= 2) {
+      const failHot = Math.round(hotCool.filter(d => d.Statut !== ST.OK).length / hotCool.length * 100);
+      if (failHot >= 50) diags.push({cls:'diag-warn', text:`<strong>WARNING — Post-Cooling Exit Temperature Excursion (≥ 485°C):</strong> ${failHot}% of coils exiting cooling ≥ 485°C (${hotCool.length} coils) fail due to high Rm or low elongation. Keep exit cooling temperature nominal (~473–478°C).`});
+    }
+    const tail = rows.filter(d => !isNaN(d.Pos) && d.Pos >= 1500);
+    if (tail.length >= 10) {
+      const tailFail = Math.round(tail.filter(d => [ST.DUR, ST.DUCT, ST.MULT].includes(d.Statut)).length / tail.length * 100);
+      if (tailFail > 40) diags.push({cls:'diag-warn', text:`<strong>WARNING — Mother Coil Tail-End Vulnerability (Pos ≥ 1500 m):</strong> ${tailFail}% of tail-end tests fail on high Rm or low elongation. Avoid combining high annealing T° (&gt; 790°C) with slow line speeds (&lt; 70 m/min) on long coils.`});
+    }
+  }
+  if (!diags.length) diags.push({cls:'diag-ok', text:`<strong>No major operational lock detected:</strong> Process parameters show no severe threshold breakdown; examine CART rules and Simulator sensitivity below.`});
+  $('diagList').innerHTML = diags.map(d => `<div class="diag-item ${d.cls}">${d.text}</div>`).join('');
+  $('auditLogBox').innerText = auditLines.join('\n');
+}
+r();
 }
 function render() {
   $('results').classList.remove('hidden');
@@ -257,7 +346,7 @@ function render() {
 
        const nc = (C.route === 'HSM'
     ? ['CT','V_rot','Potentiel_HSM','Th','Nb_eff','C_eq','Pos','TF7','A']
-        : ['T_recuit','V_galva','SPM','CT','V_rot','Potentiel_HSM','CR','Th','Nb_eff','C_eq','Pos','TF7','A']
+                : ['T_recuit','V_galva','SPM','T_cool','T_zinc','CT','V_rot','Potentiel_HSM','CR','Th','Nb_eff','C_eq','Pos','TF7','A']
   ).filter(k => data.some(d => !isNaN(d[k])));
   ['xSel','ySel'].forEach((id, idx) => { $(id).innerHTML = nc.map(k => `<option>${k}</option>`).join(''); $(id).selectedIndex = Math.min(idx, nc.length-1); });
 
@@ -292,9 +381,9 @@ function updateRegime() {
   const baseCand = C.route === 'HSM'
     ? ['CT','V_rot','Potentiel_HSM','Nb_eff','C_eq','TF7']
     : ['T_recuit','V_galva','SPM','CT','V_rot','Potentiel_HSM','CR','Nb_eff','C_eq','TF7'];
-    const cand = C.route === 'HSM'
-    ? ['CT', 'V_rot', 'TF7']
-    : ['T_recuit', 'V_galva', 'SPM', 'CT', 'V_rot', 'CR', 'TF7'];
+      const cand = C.route === 'HSM'
+    ? ['CT', 'V_rot', 'TF7', 'Pos']
+    : ['T_recuit', 'V_galva', 'SPM', 'T_cool', 'T_zinc', 'CT', 'V_rot', 'CR', 'TF7', 'Pos'];
   const feats = cand.filter(k => rows.filter(d => !isNaN(d[k])).length >= 0.8 * rows.length);
   curLeaves = [];
   const tree = (rows.length >= C.leaf && feats.length) ? buildTree(rows, feats, 0, []) : null;
@@ -405,6 +494,7 @@ function fillFromCoil() {
   const d = data[+idx];
   const set = (id, v) => $(id).value = isNaN(v) ? '' : v;
      set('s_Th', d.Th); set('s_CR', d.CR); set('s_CT', d.CT); set('s_Vrot', d.V_rot); set('s_SPM', d.SPM);
+    set('s_Tcool', d.T_cool); set('s_Tzinc', d.T_zinc);
   set('s_C', d.C); set('s_Mn', d.Mn); set('s_Nb', d.Nb); set('s_Ti', d.Ti); set('s_N', d.N); set('s_Pos', d.Pos); set('s_TF7', d.TF7);
   set('s_Si', d.Si); set('s_Cr', d.Cr); set('s_Mo', d.Mo); set('s_B', d.B);
   set('s_T', ''); set('s_V', '');
@@ -527,11 +617,11 @@ function makeDraws(L, N = 2500) {
 }
 
 function simulate() {
-  const out = $('simOut'); out.style.display = 'block'; $('simTab').innerHTML = '';
+   const out = $('simOut'); out.style.display = 'block'; $('simTab').innerHTML = ''; $('simProfile').innerHTML = '';
   if (!data.length) { out.innerText = 'Please run the analysis first.'; return; }
   const isHSM = C.route === 'HSM';
   const v = id => parseFloat($(id).value);
-      const inp = {Th:v('s_Th'), CR:v('s_CR'), CT:v('s_CT'), V_rot:v('s_Vrot'), T_recuit:v('s_T'), V_galva:v('s_V'), SPM:v('s_SPM'), C:v('s_C'), Mn:v('s_Mn'), Si:v('s_Si'), Cr:v('s_Cr'), Mo:v('s_Mo'), B:v('s_B'), Nb:v('s_Nb'), Ti:v('s_Ti'), N:v('s_N'), Pos:v('s_Pos'), TF7:v('s_TF7')};
+      const inp = {Th:v('s_Th'), CR:v('s_CR'), CT:v('s_CT'), V_rot:v('s_Vrot'), T_recuit:v('s_T'), V_galva:v('s_V'), SPM:v('s_SPM'),T_cool:v('s_Tcool'), T_zinc:v('s_Tzinc'), C:v('s_C'), Mn:v('s_Mn'), Si:v('s_Si'), Cr:v('s_Cr'), Mo:v('s_Mo'), B:v('s_B'), Nb:v('s_Nb'), Ti:v('s_Ti'), N:v('s_N'), Pos:v('s_Pos'), TF7:v('s_TF7')};
   if (isNaN(inp.Th) || isNaN(inp.CT) || (!isHSM && isNaN(inp.CR))) {
     out.innerText = isHSM ? 'Please enter Th and CT.' : 'Please enter Th, %CR and CT.'; return;
   }
@@ -548,7 +638,7 @@ function simulate() {
 
     const candFeats = isHSM
     ? ['CT','V_rot','Th','Nb_eff','C_eq','Pos','TF7']
-        : ['T_recuit','V_galva','SPM','CT','V_rot','CR','Th','Nb_eff','C_eq','Pos','TF7'];
+                : ['T_recuit','V_galva','SPM','T_cool','T_zinc','CT','V_rot','CR','Th','Nb_eff','C_eq','Pos','TF7'];
 
   const f = candFeats.filter(c => (!isHSM && (c === 'T_recuit' || c === 'V_galva')) ? cov(c) >= .8 : !isNaN(inp[c]) && cov(c) >= .8);
 
@@ -632,6 +722,22 @@ function simulate() {
     if (ok95.length) t += `T range at ≥ 95%: ${Math.min(...ok95.map(g => g.t))}–${Math.max(...ok95.map(g => g.t))} °C\n`;
     else t += `⚠️ No setpoint reaches 95% compliance: coil at risk.\n`;
        if (best.t <= tHistMin || best.t >= tHistMax || (vGrid.length > 1 && (best.v === vMin || best.v === vMax))) t += `⚠️ Optimum at historical boundary: validate on line.\n`;
+    if (f.includes('Pos')) {
+      const zones = [{lbl:'Head / End-E (0–50 m)', pos:50}, {lbl:'Body (800 m)', pos:800}, {lbl:'Tail / Begin-B (1550 m)', pos:1550}];
+      const prof = zones.map(z => {
+        const r = {...inp, T_recuit: best.t, V_galva: best.v, Pos: z.pos};
+        const p = predAll(r), po = pOk(p, r);
+        return {lbl: z.lbl, p, po: Math.round(po * 100)};
+      });
+      const minZone = prof.reduce((m, c) => c.po < m.po ? c : m);
+      t += `⚠️ FIXED-SETPOINT LENGTH CHECK: Across coil length under this fixed setting, ${minZone.lbl} is the limiting section (${minZone.po}% compliance).\n`;
+      let ph = `<b>Fixed-Setpoint Robustness Across Coil Length (T = ${best.t}°C${isNaN(best.v)?'':', V = '+best.v.toFixed(0)})</b><table><tr style="background:#f1f5f9"><th>Coil Section</th><th>Predicted Rp</th><th>Predicted Rm</th>${useA?'<th>Predicted A%</th>':''}<th>Compliance Prob.</th></tr>`;
+      prof.forEach(z => {
+        const bg = z.po >= 80 ? '#dcfce7' : z.po >= 50 ? '#fef9c3' : '#fee2e2';
+        ph += `<tr style="background:${bg}"><td><b>${z.lbl}</b></td><td>${z.p[0].toFixed(0)} MPa</td><td>${z.p[1].toFixed(0)} MPa</td>${useA?`<td>${z.p[2].toFixed(1)} %</td>`:''}<td><b>${z.po}%</b></td></tr>`;
+      });
+      $('simProfile').innerHTML = ph + `</table>`;
+    }
 
     const ts = Array.from({length:5}, (_,i) => best.t - 4 + 2*i);
     const sp = vGrid.length > 1 ? [...new Set([Math.round(vMin), Math.round(best.v), Math.round(vMax)])].sort((a,b) => a-b) : [vGrid[0]];
@@ -650,7 +756,11 @@ function simulate() {
     $('simTab').innerHTML = h + `</table><div style="font-size:.78em;color:#64748b;margin-top:4px">Green ≥ 80% | Yellow 50–80% | Red &lt; 50% | thick border: recommended setpoint</div>`;
   }
 
-  if (r2.some(x => x < .3)) t += `⚠️ R² < 0.3: indicative prediction only.\n`;
+    const avgR2 = r2.reduce((a,b) => a+b, 0) / r2.length;
+  if (avgR2 < 0.35 || r2.some(x => x < .3)) {
+    t += `⚠️ NON-COMPLACENT R² AUDIT (avg R² = ${avgR2.toFixed(2)}): Line setpoints explain less than 35% of property variance; unexplained scatter (±${sdv[0].toFixed(0)} MPa) dominates. Do not rely solely on furnace adjustments—check upstream HSM, SPM stability, or unrecorded cooling parameters.\n`;
+  }
+
   if (!isNaN(inp.Potentiel_HSM)) {
     const hv = pool.map(d => d.Potentiel_HSM).filter(x => !isNaN(x));
     if (hv.length >= 20) {
