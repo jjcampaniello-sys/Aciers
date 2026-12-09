@@ -294,35 +294,47 @@ render();
 function runAutomatedDiagnosis(rows, auditLines) {
   const diags = [];
   if (C.route === 'GALVA') {
-          // 1 & 2. Dynamic Skin-Pass Window Calibration (Data-Driven Min & Max)
+       // 1 & 2. Dynamic Skin-Pass Window Calibration (Threshold Scan — Immune to Saturation Clusters)
     const validSPM = rows.filter(d => !isNaN(d.SPM) && d.SPM > 0);
     if (validSPM.length >= 20) {
-      const okSPM = validSPM.filter(d => d.Statut === ST.OK).map(d => d.SPM).sort((a,b) => a-b);
-      const globalOkRate = okSPM.length / validSPM.length;
+      const globalOkPct = (validSPM.filter(d => d.Statut === ST.OK).length / validSPM.length) * 100;
+      const globalHardDuctPct = (validSPM.filter(d => [ST.DUCT, ST.DUR, ST.MULT].includes(d.Statut)).length / validSPM.length) * 100;
 
-      // Calcul dynamique des bornes sûres (10e et 90e percentiles des bobines CONFORMES)
-      const dynMin = okSPM.length >= 10 ? quant(okSPM, 0.10) : 0.90;
-      const dynMax = okSPM.length >= 10 ? quant(okSPM, 0.90) : 1.50;
-
-      // Vérification dynamique sous le seuil bas (ex: sous P10 des conformes)
-      const lowSPM = validSPM.filter(d => d.SPM < dynMin);
-      if (lowSPM.length >= 5) {
-        const lowOkPct = Math.round(lowSPM.filter(d => d.Statut === ST.OK).length / lowSPM.length * 100);
-        if (lowOkPct < globalOkRate * 100 - 15) {
-          diags.push({cls:'diag-crit', text:`<strong>CRITICAL — Low Skin-Pass Elongation (SPM &lt; ${dynMin.toFixed(2)}%):</strong> ${lowSPM.length} coils below this threshold achieve only <b>${lowOkPct}% compliance</b> (vs ${(globalOkRate*100).toFixed(0)}% average). <b>Set minimum SPM limit to ≥ ${dynMin.toFixed(2)}%</b>.`});
+      // A. Balayage pour trouver le seuil bas critique (où la conformité chute de >= 15 pts sous la moyenne)
+      let bestLow = null;
+      for (let thr = 0.50; thr <= 1.20; thr += 0.05) {
+        const sub = validSPM.filter(d => d.SPM <= thr + 1e-6);
+        if (sub.length >= 8) {
+          const okPct = (sub.filter(d => d.Statut === ST.OK).length / sub.length) * 100;
+          if (okPct <= globalOkPct - 15) {
+            bestLow = { thr, n: sub.length, okPct: Math.round(okPct) }; // Garde le seuil le plus haut où ça décroche encore
+          }
         }
       }
 
-      // Vérification dynamique au-dessus du seuil haut (ex: au-dessus de P90 des conformes)
-      const highSPM = validSPM.filter(d => d.SPM > dynMax);
-      if (highSPM.length >= 5) {
-        const highFailPct = Math.round(highSPM.filter(d => [ST.DUCT, ST.DUR, ST.MULT].includes(d.Statut)).length / highSPM.length * 100);
-        const avgHardDuctPct = Math.round(validSPM.filter(d => [ST.DUCT, ST.DUR, ST.MULT].includes(d.Statut)).length / validSPM.length * 100);
-        if (highFailPct > avgHardDuctPct + 12) {
-          diags.push({cls:'diag-warn', text:`<strong>WARNING — High Skin-Pass Saturation (SPM &gt; ${dynMax.toFixed(2)}%):</strong> ${highFailPct}% of coils above this threshold (${highSPM.length} coils) fail on low ductility or high strength (vs ${avgHardDuctPct}% average). <b>Set maximum SPM limit to ≤ ${dynMax.toFixed(2)}%</b> (recommended window: ${dynMin.toFixed(2)}% – ${dynMax.toFixed(2)}%).`});
+      // B. Balayage pour trouver le seuil haut critique (où les rejets durs/ductilité montent de >= 10 pts)
+      let bestHigh = null;
+      for (let thr = 1.90; thr >= 1.30; thr -= 0.05) {
+        const sub = validSPM.filter(d => d.SPM >= thr - 1e-6);
+        if (sub.length >= 8) {
+          const failPct = (sub.filter(d => [ST.DUCT, ST.DUR, ST.MULT].includes(d.Statut)).length / sub.length) * 100;
+          if (failPct >= globalHardDuctPct + 10) {
+            bestHigh = { thr, n: sub.length, failPct: Math.round(failPct) }; // Garde le seuil le plus bas où la dérive commence
+          }
         }
+      }
+
+      const safeMin = bestLow ? (bestLow.thr + 0.05) : Math.min(...validSPM.map(d => d.SPM));
+      const safeMax = bestHigh ? (bestHigh.thr - 0.05) : Math.max(...validSPM.map(d => d.SPM));
+
+      if (bestLow) {
+        diags.push({cls:'diag-crit', text:`<strong>CRITICAL — Low Skin-Pass Elongation (SPM ≤ ${bestLow.thr.toFixed(2)}%):</strong> ${bestLow.n} coils in this range achieve only <b>${bestLow.okPct}% compliance</b> (vs ${Math.round(globalOkPct)}% average). <b>Set minimum SPM limit to ≥ ${safeMin.toFixed(2)}%</b>.`});
+      }
+      if (bestHigh) {
+        diags.push({cls:'diag-warn', text:`<strong>WARNING — High Skin-Pass Saturation (SPM ≥ ${bestHigh.thr.toFixed(2)}%):</strong> ${bestHigh.failPct}% of coils in this range (${bestHigh.n} coils) fail on low ductility or high strength (vs ${Math.round(globalHardDuctPct)}% average). <b>Set maximum SPM limit to ≤ ${safeMax.toFixed(2)}%</b> (recommended window: ${safeMin.toFixed(2)}% – ${safeMax.toFixed(2)}%).`});
       }
     }
+
 
 
     const hotCool = rows.filter(d => !isNaN(d.T_cool) && d.T_cool >= 485);
