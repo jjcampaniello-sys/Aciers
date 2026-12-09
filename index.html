@@ -287,11 +287,11 @@ if (dupCount > 0) auditLines.push(`ℹ️ Deduplication: ${dupCount} duplicate r
 data.forEach(it => {
   it.Potentiel_HSM = (!isNaN(it.V_rot) && it.V_rot > 0 && it.CT > 400) ? it.V_rot / (it.CT - 400) : NaN;
 });
-runAutomatedDiagnosis(data, auditLines);
+window.lastAuditLines = auditLines;
 render();
 }
 
-function runAutomatedDiagnosis(rows, auditLines) {
+function runAutomatedDiagnosis(rows, auditLines, regLabel = 'All') {
   const diags = [];
   if (C.route === 'GALVA') {
        // 1 & 2. Dynamic Skin-Pass Window Calibration (Threshold Scan — Immune to Saturation Clusters)
@@ -349,7 +349,8 @@ function runAutomatedDiagnosis(rows, auditLines) {
     }
   }
   if (!diags.length) diags.push({cls:'diag-ok', text:`<strong>No major operational lock detected:</strong> Process parameters show no severe threshold breakdown; examine CART rules and Simulator sensitivity below.`});
-  $('diagList').innerHTML = diags.map(d => `<div class="diag-item ${d.cls}">${d.text}</div>`).join('');
+  const headerHTML = `<div style="font-size:12.5px;color:#475569;margin-bottom:8px;">Showing diagnosis for thickness regime: <b>${esc(regLabel)}</b> (${rows.length} coils)</div>`;
+  $('diagList').innerHTML = headerHTML + diags.map(d => `<div class="diag-item ${d.cls}">${d.text}</div>`).join('');
   $('auditLogBox').innerText = auditLines.join('\n');
 }
 function render() {
@@ -404,6 +405,7 @@ function markBestPath(node) {
 
 function updateRegime() {
   const rows = curReg === 'All' ? data : data.filter(d => d.Regime === curReg);
+    runAutomatedDiagnosis(rows, window.lastAuditLines || [], curReg);
   const baseCand = C.route === 'HSM'
     ? ['CT','V_rot','Potentiel_HSM','Nb_eff','C_eq','TF7']
     : ['T_recuit','V_galva','SPM','CT','V_rot','Potentiel_HSM','CR','Nb_eff','C_eq','TF7'];
