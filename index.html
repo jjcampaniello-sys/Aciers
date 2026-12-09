@@ -425,6 +425,25 @@ function gini(rows) {
   let s = 0; Object.values(ST).forEach(st => { const p = rows.filter(r => r.Statut === st).length / n; s += p*p; });
   return 1 - s;
 }
+function simplifyRule(conds) {
+  const bounds = {};
+  const order = [];
+  conds.forEach(c => {
+    const m = c.match(/^(.+?)\s*(≤|>)\s*(-?\d+(?:\.\d+)?)$/);
+    if (!m) return;
+    const [, feat, op, valStr] = m;
+    const val = parseFloat(valStr);
+    if (!bounds[feat]) { bounds[feat] = { min: -Infinity, max: Infinity }; order.push(feat); }
+    if (op === '≤') bounds[feat].max = Math.min(bounds[feat].max, val);
+    else bounds[feat].min = Math.max(bounds[feat].min, val);
+  });
+  return order.map(f => {
+    const { min, max } = bounds[f];
+    if (min > -Infinity && max < Infinity) return `${min.toFixed(2)} < ${f} ≤ ${max.toFixed(2)}`;
+    if (max < Infinity) return `${f} ≤ ${max.toFixed(2)}`;
+    return `${f} > ${min.toFixed(2)}`;
+  }).join(' AND ');
+}
 
 function buildTree(rows, feats, depth, conds) {
   const n = rows.length, counts = Object.values(ST).map(st => [st, rows.filter(r => r.Statut === st).length]).sort((a,b) => b[1]-a[1]);
@@ -454,7 +473,7 @@ function buildTree(rows, feats, depth, conds) {
       right: buildTree(best.R, feats, depth+1, [...conds, `${best.f} > ${best.thr.toFixed(2)}`])
     };
   } else {
-    const leaf = {rule:conds.join(' AND '), n, okRate, top:counts[0][0], pOK, pDoux, pDur};
+    const leaf = {rule:simplifyRule(conds), n, okRate, top:counts[0][0], pOK, pDoux, pDur};
     curLeaves.push(leaf);
     return leaf;
   }
