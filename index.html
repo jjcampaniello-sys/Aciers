@@ -263,7 +263,7 @@ all.push(it);
 data = all;
 C.hasA = data.some(d => !isNaN(d.A));
 if (!data.length) return alert('No valid rows found for this direction and route.');
-rendeconst auditLines = [];
+const auditLines = [];
 if (dupCount > 0) auditLines.push(`ℹ️ Deduplication: ${dupCount} duplicate re-test rows removed (same CoilID, direction, and position) to prevent rejection inflation.`);
 [
   {id:'V_rot', label:'HSM ROT Cooling Rate'},
@@ -323,8 +323,6 @@ function runAutomatedDiagnosis(rows, auditLines) {
   if (!diags.length) diags.push({cls:'diag-ok', text:`<strong>No major operational lock detected:</strong> Process parameters show no severe threshold breakdown; examine CART rules and Simulator sensitivity below.`});
   $('diagList').innerHTML = diags.map(d => `<div class="diag-item ${d.cls}">${d.text}</div>`).join('');
   $('auditLogBox').innerText = auditLines.join('\n');
-}
-r();
 }
 function render() {
   $('results').classList.remove('hidden');
@@ -782,7 +780,7 @@ function simulate() {
       }
     } else t += `ℹ️ HSM Potential = ${inp.Potentiel_HSM.toFixed(3)} (insufficient historical data to benchmark).\n`;
   }
-    const outside = (isHSM ? ['Th','CT','V_rot','Nb_eff','C_eq'] : ['Th','CR','CT','V_rot','SPM','Nb_eff','C_eq']).filter(c => !isNaN(inp[c])).filter(c => {
+        const outside = (isHSM ? ['Th','CT','V_rot','Nb_eff','C_eq'] : ['Th','CR','CT','V_rot','SPM','T_cool','T_zinc','Nb_eff','C_eq']).filter(c => !isNaN(inp[c])).filter(c => {
     const a = pool.map(d => d[c]).filter(x => !isNaN(x)); return a.length > 20 && (inp[c] < quant(a, .025) || inp[c] > quant(a, .975));
   });
   if (outside.length) t += `⚠️ Outside historical range (2.5–97.5%): ${outside.join(', ')} → extrapolation.\n`;
