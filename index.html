@@ -473,6 +473,49 @@ function gini(rows) {
   Object.values(wByClass).forEach(wc => { const p = wc / totalW; s += p * p; });
   return 1 - s;
 }
+  function erf(x) {
+  const sign = x >= 0 ? 1 : -1;
+  x = Math.abs(x);
+  const t = 1 / (1 + 0.3275911 * x);
+  const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+  return sign * y;
+}
+
+function mannWhitneyP(a, b) {
+  const n1 = a.length, n2 = b.length;
+  if (n1 < 3 || n2 < 3) return 1;
+  const combined = [...a.map(v => ({ v, g: 1 })), ...b.map(v => ({ v, g: 2 }))].sort((x, y) => x.v - y.v);
+  const N = n1 + n2;
+  let r1 = 0, tieSum = 0, i = 0;
+  while (i < N) {
+    let j = i;
+    while (j < N && Math.abs(combined[j].v - combined[i].v) < 1e-12) j++;
+    const t = j - i;
+    const avgRank = (i + 1 + j) / 2;
+    for (let k = i; k < j; k++) if (combined[k].g === 1) r1 += avgRank;
+    if (t > 1) tieSum += t * t * t - t;
+    i = j;
+  }
+  const u1 = r1 - (n1 * (n1 + 1)) / 2;
+  const mu = (n1 * n2) / 2;
+  const varU = (n1 * n2 / 12) * ((N + 1) - tieSum / (N * (N - 1)));
+  if (varU <= 0) return 1;
+  const z = (Math.abs(u1 - mu) - 0.5) / Math.sqrt(varU);
+  return Math.max(0, Math.min(1, 1 - erf(Math.max(0, z) / Math.SQRT2)));
+}
+
+function splitPValue(L, R) {
+  const props = C.hasA ? ['Rp', 'Rm', 'A'] : ['Rp', 'Rm'];
+  let minP = 1;
+  for (const prop of props) {
+    const a = L.map(r => r[prop]).filter(v => !isNaN(v));
+    const b = R.map(r => r[prop]).filter(v => !isNaN(v));
+    const p = mannWhitneyP(a, b);
+    if (p < minP) minP = p;
+  }
+  return minP;
+}
+
 function simplifyRule(conds) {
   const bounds = {};
   const order = [];
@@ -496,7 +539,7 @@ function simplifyRule(conds) {
 function buildTree(rows, feats, depth, conds) {
   const n = rows.length, counts = Object.values(ST).map(st => [st, rows.filter(r => r.Statut === st).length]).sort((a,b) => b[1]-a[1]);
   const pure = counts[0][1]/n >= 0.90;
-  let best = {gain:0};
+  let best = {gain:0, pVal:1};
   if (depth < C.depth && !pure && n >= 2 * C.leaf) {
     const g0 = gini(rows);
     feats.forEach(f => {
@@ -506,7 +549,10 @@ function buildTree(rows, feats, depth, conds) {
         const L = rows.filter(r => r[f] <= thr), R = rows.filter(r => r[f] > thr);
         if (L.length < C.leaf || R.length < C.leaf) continue;
         const gain = g0 - (L.length/n)*gini(L) - (R.length/n)*gini(R);
-        if (gain > best.gain) best = {gain, f, thr, L, R};
+        if (gain > best.gain) {
+          const pVal = splitPValue(L, R);
+          if (pVal < 0.05) best = {gain, pVal, f, thr, L, R};
+        }
       }
     });
   }
@@ -514,9 +560,9 @@ function buildTree(rows, feats, depth, conds) {
   const pOK = (100*okRate).toFixed(0);
   const pDoux = (100*rows.filter(r=>r.Statut===ST.DOUX).length/n).toFixed(0);
   const pDur = (100*rows.filter(r=>r.Statut===ST.DUR).length/n).toFixed(0);
-  if (best.gain > 0.002) {
+  if (best.gain > 0.002 && best.pVal < 0.05) {
     return {
-      n, okRate, pOK, pDoux, pDur, feat: best.f, thr: best.thr,
+      n, okRate, pOK, pDoux, pDur, feat: best.f, thr: best.thr, pVal: best.pVal,
       left: buildTree(best.L, feats, depth+1, [...conds, `${best.f} ≤ ${best.thr.toFixed(2)}`]),
       right: buildTree(best.R, feats, depth+1, [...conds, `${best.f} > ${best.thr.toFixed(2)}`])
     };
@@ -527,24 +573,25 @@ function buildTree(rows, feats, depth, conds) {
   }
 }
 
-function renderTreeHTML(node, tot, prefix = '', isLast = true, label = '', onBest = false) {
+function renderTreeHTML(node, tot, prefix = '', isLast = true, label = '', onBest = false, pStr = '') {
   const conn = label ? (isLast ? '└── ' : '├── ') : '';
   const nextPref = label ? prefix + (isLast ? '    ' : '│   ') : '';
   const style = onBest ? 'font-weight:700;color:#15803d;' : '';
   if (node.feat) {
+    const childP = node.pVal !== undefined ? ` [MW p=${node.pVal < 0.001 ? '<0.001' : node.pVal.toFixed(3)}]` : '';
     const rawHead = label
-      ? `${prefix}${conn}${label} (n = ${node.n} | Compliant: ${node.pOK}%)`
+      ? `${prefix}${conn}${label} (n = ${node.n} | Compliant: ${node.pOK}%)${pStr}`
       : `Root (n = ${node.n} | Compliant: ${node.pOK}% | Soft: ${node.pDoux}% | Hard: ${node.pDur}%)`;
     const head = `<span style="${style}">${esc(rawHead)}</span>`;
     return [
       head,
-      renderTreeHTML(node.left, tot, nextPref, false, `${node.feat} ≤ ${node.thr.toFixed(2)}`, onBest && node.bestSide === 'L'),
-      renderTreeHTML(node.right, tot, nextPref, true, `${node.feat} > ${node.thr.toFixed(2)}`, onBest && node.bestSide === 'R')
+      renderTreeHTML(node.left, tot, nextPref, false, `${node.feat} ≤ ${node.thr.toFixed(2)}`, onBest && node.bestSide === 'L', childP),
+      renderTreeHTML(node.right, tot, nextPref, true, `${node.feat} > ${node.thr.toFixed(2)}`, onBest && node.bestSide === 'R', childP)
     ].join('\n');
   }
   const pct = (100 * node.n / tot).toFixed(1);
   const badge = onBest ? ' [BEST ROUTE]' : '';
-  const leafInfo = `──► [${node.top}] n = ${node.n} (${pct}%) | OK: ${node.pOK}% | Soft: ${node.pDoux}% | Hard: ${node.pDur}%${badge}`;
+  const leafInfo = `──► [${node.top}] n = ${node.n} (${pct}%) | OK: ${node.pOK}% | Soft: ${node.pDoux}% | Hard: ${node.pDur}%${pStr}${badge}`;
   const rawLine = label ? `${prefix}${conn}${label}  ${leafInfo}` : `All Coils  ${leafInfo}`;
   return `<span style="${style}">${esc(rawLine)}</span>`;
 }
