@@ -170,7 +170,7 @@ const ST = {OK:'Compliant', DOUX:'Soft Reject', DUR:'Hard Reject', DUCT:'Ductili
 const CLASS_WEIGHTS = {[ST.OK]:1.0, [ST.DOUX]:2.0, [ST.DUR]:2.5, [ST.DUCT]:2.5, [ST.MULT]:3.0};
 const COLORS = {[ST.OK]:'#16a34a',[ST.DOUX]:'#2563eb',[ST.DUR]:'#dc2626',[ST.DUCT]:'#d97706',[ST.MULT]:'#7c3aed'};
 const REGS = ['Thin','Medium','Thick','All'];
-let wb = null, raw = [], all = [], data = [], C = {}, curReg = 'Medium', curLeaves = [], currentTree = null;
+let wb = null, raw = [], all = [], data = [], C = {}, curReg = 'Medium', curLeaves = [], currentTree = null, selectedIdx = null;
 
 function toggleRoute() {
   const isHSM = $('c_route').value === 'HSM';
@@ -222,8 +222,9 @@ function parseSheet() {
 }
 
 function runAnalysis() {
-for (const f of FIELDS.filter(x => x.req)) if (!$('map_'+f.id).value) return alert('Required column: ' + f.label);
-try { const m = {}; FIELDS.forEach(f => m[f.id] = $('map_'+f.id).value); localStorage.setItem('hsla_mapping', JSON.stringify(m)); } catch(e) {}
+ for (const f of FIELDS.filter(x => x.req)) if (!$('map_'+f.id).value) return alert('Required column: ' + f.label);
+  try { const m = {}; FIELDS.forEach(f => m[f.id] = $('map_'+f.id).value); localStorage.setItem('hsla_mapping', JSON.stringify(m)); } catch(e) {}
+  selectedIdx = null;
 C = {
 rp:+$('c_rp').value, rm:+$('c_rm').value, a:+$('c_a').value, lo:+$('c_lo').value, hi:+$('c_hi').value,
 dir:$('c_dir').value, leaf:Math.max(5,+$('c_leaf').value||15), depth:+$('c_depth').value||3,
@@ -546,10 +547,37 @@ function updateScatter() {
   const rows = (curReg === 'All' ? data : data.filter(d => d.Regime === curReg)).filter(d => !isNaN(d[xk]) && !isNaN(d[yk]));
   const traces = Object.values(ST).map(st => {
     const p = rows.filter(d => d.Statut === st);
-    return {x:p.map(d=>d[xk]), y:p.map(d=>d[yk]), mode:'markers', type:'scatter', name:`${st} (${p.length})`,
-      marker:{color:COLORS[st], size:8, opacity:0.85},
-           text:p.map(d => `${d.CoilID ? 'Coil '+d.CoilID+'<br>' : ''}Rp ${d.Rp} | Rm ${d.Rm}${isNaN(d.A) ? '' : ' | A '+d.A+'%'}<br>Th ${d.Th} | CT ${d.CT}${C.route === 'HSM' ? '' : ` | CR ${d.CR} | T ${d.T_recuit} | V ${d.V_galva}${isNaN(d.SPM) ? '' : ' | SPM '+d.SPM+'%'}`}`)};
+    return {
+      x: p.map(d => d[xk]),
+      y: p.map(d => d[yk]),
+      customdata: p.map(d => data.indexOf(d)),
+      mode: 'markers',
+      type: 'scatter',
+      name: `${st} (${p.length})`,
+      marker: { color: COLORS[st], size: 8, opacity: 0.85 },
+      text: p.map(d => `${d.CoilID ? 'Coil ' + d.CoilID + '<br>' : ''}Rp ${d.Rp} | Rm ${d.Rm}${isNaN(d.A) ? '' : ' | A ' + d.A + '%'}<br>Th ${d.Th} | CT ${d.CT}${C.route === 'HSM' ? '' : ` | CR ${d.CR} | T ${d.T_recuit} | V ${d.V_galva}${isNaN(d.SPM) ? '' : ' | SPM ' + d.SPM + '%'}`}`)
+    };
   });
+
+  if (selectedIdx !== null && data[selectedIdx]) {
+    const sel = data[selectedIdx];
+    const inReg = curReg === 'All' || sel.Regime === curReg;
+    if (inReg && !isNaN(sel[xk]) && !isNaN(sel[yk])) {
+      traces.push({
+        x: [sel[xk]],
+        y: [sel[yk]],
+        customdata: [selectedIdx],
+        mode: 'markers+text',
+        type: 'scatter',
+        name: `Selected: ${sel.CoilID || 'Coil ' + (selectedIdx + 1)}`,
+        text: [sel.CoilID || 'Selected'],
+        textposition: 'top center',
+        textfont: { size: 11, color: '#0f172a', family: 'sans-serif' },
+        marker: { color: 'rgba(250, 204, 21, 0.35)', size: 18, line: { color: '#0f172a', width: 2.5 } },
+        hoverinfo: 'skip'
+      });
+    }
+  }
 
   const activeThrs = collectThresholds(currentTree, xk, yk);
   const shapes = [];
@@ -576,21 +604,38 @@ function updateScatter() {
   });
 
   Plotly.newPlot('scatterPlot', traces, {
-    margin:{t:35,l:55,r:95,b:50},
-    xaxis:{title:xk},
-    yaxis:{title:yk},
+    margin: { t: 35, l: 55, r: 95, b: 50 },
+    xaxis: { title: xk },
+    yaxis: { title: yk },
     shapes,
     annotations,
-    hovermode:'closest'
+    hovermode: 'closest'
+  }).then(gd => {
+    gd.on('plotly_click', ev => {
+      if (!ev || !ev.points || !ev.points.length) return;
+      const idx = ev.points[0].customdata;
+      if (idx === undefined || idx === null) return;
+      selectedIdx = (selectedIdx === idx) ? null : idx;
+      if (selectedIdx !== null) {
+        $('coilSel').value = String(selectedIdx);
+        fillFromCoil();
+      } else {
+        $('coilSel').value = '';
+      }
+      updateScatter();
+    });
   });
 }
 
 function fillFromCoil() {
-  const idx = $('coilSel').value; if (idx === '') return;
+  const idx = $('coilSel').value;
+  selectedIdx = idx === '' ? null : +idx;
+  updateScatter();
+  if (idx === '') return;
   const d = data[+idx];
   const set = (id, v) => $(id).value = isNaN(v) ? '' : v;
-     set('s_Th', d.Th); set('s_CR', d.CR); set('s_CT', d.CT); set('s_Vrot', d.V_rot); set('s_SPM', d.SPM);
-    set('s_Tcool', d.T_cool); set('s_Tzinc', d.T_zinc);
+  set('s_Th', d.Th); set('s_CR', d.CR); set('s_CT', d.CT); set('s_Vrot', d.V_rot); set('s_SPM', d.SPM);
+  set('s_Tcool', d.T_cool); set('s_Tzinc', d.T_zinc);
   set('s_C', d.C); set('s_Mn', d.Mn); set('s_Nb', d.Nb); set('s_Ti', d.Ti); set('s_N', d.N); set('s_Pos', d.Pos); set('s_TF7', d.TF7);
   set('s_Si', d.Si); set('s_Cr', d.Cr); set('s_Mo', d.Mo); set('s_B', d.B);
   set('s_T', ''); set('s_V', '');
