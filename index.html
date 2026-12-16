@@ -146,10 +146,10 @@
       <div id="grp_CR"><label>Cold Reduction %CR *:</label><input type="number" id="s_CR" step="0.1" value="56.5"></div>
       <div><label>Coiling Temp CT (°C) *:</label><input type="number" id="s_CT" value="555"></div>
       <div><label>ROT Speed:</label><input type="number" id="s_Vrot" step="0.1"></div>
-            <div id="grp_T"><label>Annealing Temp (°C) (blank = optimized):</label><input type="number" id="s_T" step="1"></div>
-      <div id="grp_V"><label>Annealing Line Speed (blank = optimized):</label><input type="number" id="s_V" step="1"></div>
-            <div id="grp_SPM"><label>Temper Rolling % (SPM):</label><input type="number" id="s_SPM" step="0.05"></div>
-            <div id="grp_Tcool"><label>Post-Cooling Temp (°C):</label><input type="number" id="s_Tcool" step="1"></div>
+       <div id="grp_T"><label>Annealing Temp (°C) (blank = optimized):</label><input type="number" id="s_T" step="1"></div>
+<div id="grp_V"><label>Annealing Line Speed (blank = optimized):</label><input type="number" id="s_V" step="1"></div>
+<div id="grp_SPM"><label>Temper Rolling % (SPM) (blank = optimized):</label><input type="number" id="s_SPM" step="0.05"></div>
+<div id="grp_Tcool"><label>Post-Cooling Temp (°C) (blank = optimized):</label><input type="number" id="s_Tcool" step="1"></div>
       <div id="grp_Tzinc"><label>Zinc Pot Temp (°C):</label><input type="number" id="s_Tzinc" step="1"></div>
 
       <div><label>C wt%:</label><input type="number" id="s_C" step="0.001"></div>
@@ -733,13 +733,14 @@ function fillFromCoil() {
   if (idx === '') return;
   const d = data[+idx];
   const set = (id, v) => $(id).value = isNaN(v) ? '' : v;
-  set('s_Th', d.Th); set('s_CR', d.CR); set('s_CT', d.CT); set('s_Vrot', d.V_rot); set('s_SPM', d.SPM);
-  set('s_Tcool', d.T_cool); set('s_Tzinc', d.T_zinc);
-  set('s_C', d.C); set('s_Mn', d.Mn); set('s_Nb', d.Nb); set('s_Ti', d.Ti); set('s_N', d.N); set('s_Pos', d.Pos); set('s_TF7', d.TF7);
+  // Chargement uniquement des données amont (Chimie, HSM, Laminage à froid)
+  set('s_Th', d.Th); set('s_CR', d.CR); set('s_CT', d.CT); set('s_Vrot', d.V_rot);
+  set('s_C', d.C); set('s_Mn', d.Mn); set('s_Nb', d.Nb); set('s_Ti', d.Ti); set('s_N', d.N);
+  set('s_Pos', d.Pos); set('s_TF7', d.TF7);
   set('s_Si', d.Si); set('s_Cr', d.Cr); set('s_Mo', d.Mo); set('s_B', d.B);
-  set('s_T', ''); set('s_V', '');
+  // Consignes DVL laissées vides pour optimisation automatique
+  ['s_T', 's_V', 's_SPM', 's_Tcool', 's_Tzinc'].forEach(id => $(id).value = '');
 }
-
 
 // --- Multivariate Ridge Calibration + Joint Conformity Simulation ---
 function solve(A, b) {
@@ -957,68 +958,117 @@ if (!isHSM && f.includes('SPM')) {
       h += `<td style="background:${bg};${ct === inp.CT ? 'border:3px solid #16a34a' : ''}"><b>Rp ${pc[0].toFixed(0)}</b> | Rm ${pc[1].toFixed(0)}${useA ? ' | A ' + pc[2].toFixed(1) : ''}<br><small>Conf. ${(poc*100).toFixed(0)}%</small></td>`;
     });
     $('simTab').innerHTML = h + `</tr></table><div style="font-size:.78em;color:#64748b;margin-top:4px">Green ≥ 80% | Yellow 50–80% | Red &lt; 50% | thick border: entered CT</div>`;
-  } else {
-      const tv = tr.map(d => d.T_recuit), tHistMin = Math.floor(quant(tv, .05)), tHistMax = Math.ceil(quant(tv, .95));
+   } else {
+    const tv = tr.map(d => d.T_recuit), tHistMin = Math.floor(quant(tv, .05)), tHistMax = Math.ceil(quant(tv, .95));
     const tFixed = !isNaN(inp.T_recuit);
     const tMin = tFixed ? inp.T_recuit : tHistMin, tMax = tFixed ? inp.T_recuit : tHistMax;
+    const tStep = Math.max(1, Math.round((tMax - tMin) / 20));
+
     const useV = f.includes('V_galva'), vFixed = useV && !isNaN(inp.V_galva);
     let vGrid = [NaN], vMin = NaN, vMax = NaN;
     if (vFixed) vGrid = [inp.V_galva];
-    else if (useV) { const vs = tr.map(d => d.V_galva); vMin = quant(vs, .05); vMax = quant(vs, .95); vGrid = Array.from({length:15}, (_,i) => vMin + (vMax-vMin)*i/14); }
+    else if (useV) {
+      const vs = tr.map(d => d.V_galva); vMin = quant(vs, .05); vMax = quant(vs, .95);
+      vGrid = Array.from({length:8}, (_,i) => vMin + (vMax - vMin) * i / 7);
+    }
+
+    // Enveloppe physique SPM : bornée entre 0.95% et 1.70% (évite sous-écrouissage et saturation)
+    const useSPM = f.includes('SPM'), spmFixed = useSPM && !isNaN(inp.SPM);
+    let spmGrid = [NaN];
+    if (spmFixed) spmGrid = [inp.SPM];
+    else if (useSPM) {
+      const spms = tr.map(d => d.SPM);
+      const sLo = Math.max(0.95, quant(spms, .10)), sHi = Math.min(1.70, quant(spms, .90));
+      spmGrid = sHi > sLo ? [sLo, (sLo + sHi)/2, sHi] : [quant(spms, .50)];
+    }
+
+    // Enveloppe physique T_cool : bornée entre P10 et 478°C (évite les excursions >= 485°C)
+    const useTc = f.includes('T_cool'), tcFixed = useTc && !isNaN(inp.T_cool);
+    let tcGrid = [NaN];
+    if (tcFixed) tcGrid = [inp.T_cool];
+    else if (useTc) {
+      const tcs = tr.map(d => d.T_cool);
+      const cLo = Math.max(450, quant(tcs, .10)), cHi = Math.min(478, quant(tcs, .90));
+      tcGrid = cHi > cLo ? [cLo, (cLo + cHi)/2, cHi] : [Math.min(475, quant(tcs, .50))];
+    }
 
     const grid = [];
-    for (let temp = tMin; temp <= tMax; temp++) for (const vg of vGrid) {
-      const r = {...inp, T_recuit:temp, V_galva:vg}, p = predAll(r);
-      grid.push({t:temp, v:vg, p, pOk:pOk(p, r)});
+    for (let temp = tMin; temp <= tMax; temp += tStep) {
+      for (const vg of vGrid) {
+        for (const spm of spmGrid) {
+          for (const tc of tcGrid) {
+            const r = {...inp, T_recuit: temp, V_galva: vg, SPM: spm, T_cool: tc};
+            if (!isNaN(vg) && vg > 0) r.P_HJ = (temp + 273.15) * (20 + Math.log10(Math.max(1e-4, (60 / vg) / 60)));
+            if (!isNaN(tc) && !isNaN(r.T_zinc) && r.T_zinc > 0) r.DeltaT_Zn = tc - r.T_zinc;
+            if ((C.grade === 'AHSS' || C.grade === 'HYBRID') && ![r.C, r.Mn].some(isNaN)) {
+              const ac1 = 723 - 10.7 * r.Mn + 29.1 * (r.Si || 0) + 16.9 * (r.Cr || 0);
+              const ac3 = 910 - 203 * Math.sqrt(Math.max(0, r.C)) + 44.7 * (r.Si || 0) - 11 * r.Mn + 31.5 * (r.Mo || 0);
+              r.Theta_DP = ac3 > ac1 + 10 ? (temp - ac1) / (ac3 - ac1) : NaN;
+            }
+            if (C.grade === 'HYBRID' && !isNaN(tc) && !isNaN(vg) && vg > 0) r.Bainite_Idx = tc / Math.sqrt(vg);
+            const p = predAll(r);
+            grid.push({t: temp, v: vg, spm, tc, r, p, pOk: pOk(p, r)});
+          }
+        }
+      }
     }
+
     const maxP = Math.max(...grid.map(g => g.pOk)), plat = grid.filter(g => g.pOk >= maxP - .01);
-    const tMed = quant(plat.map(g => g.t), .5), vMed = vGrid.length > 1 ? quant(plat.map(g => g.v), .5) : NaN;
-    const dist = g => Math.abs(g.t - tMed) + (vGrid.length > 1 ? Math.abs(g.v - vMed)/(vMax - vMin)*(tMax - tMin) : 0);
-    const best = plat.reduce((a,b) => dist(b) < dist(a) ? b : a);
-    const ok95 = grid.filter(g => g.pOk >= .95);
-    const kUnc = uncFactor(ms[0], {...inp, T_recuit: best.t, V_galva: best.v});
+    const tMed = quant(plat.map(g => g.t), .5);
+    const vMed = vGrid.length > 1 ? quant(plat.map(g => g.v), .5) : NaN;
+    const spmMed = spmGrid.length > 1 ? quant(plat.map(g => g.spm), .5) : NaN;
+    const tcMed = tcGrid.length > 1 ? quant(plat.map(g => g.tc), .5) : NaN;
+
+    const dist = g => Math.abs(g.t - tMed) / Math.max(1, tMax - tMin)
+      + (vGrid.length > 1 ? Math.abs(g.v - vMed) / Math.max(1, vMax - vMin) : 0)
+      + (spmGrid.length > 1 ? Math.abs(g.spm - spmMed) / 0.5 : 0)
+      + (tcGrid.length > 1 ? Math.abs(g.tc - tcMed) / 20 : 0);
+    const best = plat.reduce((a, b) => dist(b) < dist(a) ? b : a);
+
+    const kUnc = uncFactor(ms[0], best.r);
     const sdvAdj = sdv.map(s => s * kUnc);
 
-       t += `Explored T range: ${tHistMin}–${tHistMax} °C${vGrid.length > 1 ? ` | speed range: ${vMin.toFixed(0)}–${vMax.toFixed(0)}` : ''}\n`;
-    t += `SETPOINT T_anneal = ${best.t} °C${tFixed ? ' (fixed)' : ''}${vGrid.length > 1 ? ' | RECOMMENDED SPEED = ' + best.v.toFixed(0) : vFixed ? ' (fixed speed ' + inp.V_galva + ')' : ''}\n`;
-    if (tFixed && (inp.T_recuit < tHistMin || inp.T_recuit > tHistMax)) t += `⚠️ Fixed T_anneal (${inp.T_recuit} °C) is outside historical P5–P95 range (${tHistMin}–${tHistMax} °C) → extrapolation.\n`;
+    let spStr = `SETPOINT T_anneal = ${best.t} °C${tFixed ? ' (fixed)' : ''}`;
+    if (useV) spStr += ` | Speed = ${best.v.toFixed(0)} m/min${vFixed ? ' (fixed)' : ''}`;
+    if (useTc) spStr += ` | T_cool = ${best.tc.toFixed(0)} °C${tcFixed ? ' (fixed)' : ''}`;
+    if (useSPM) spStr += ` | SPM = ${best.spm.toFixed(2)}%${spmFixed ? ' (fixed)' : ''}`;
+    t += spStr + '\n';
+
     t += `Predicted: Rp ${best.p[0].toFixed(0)} (±${sdvAdj[0].toFixed(1)}) | Rm ${best.p[1].toFixed(0)} (±${sdvAdj[1].toFixed(1)})${useA ? ` | A ${best.p[2].toFixed(1)} (±${sdvAdj[2].toFixed(1)}) %` : ''}\n`;
     t += `Uncertainty factor (distance to historical range): ×${kUnc.toFixed(2)}${kUnc > 1.25 ? ' ⚠️ EXTRAPOLATION' : ''}\n`;
-    t += `Joint compliance probability: ${(best.pOk*100).toFixed(0)} %\n`;
-    if (ok95.length) t += `T range at ≥ 95%: ${Math.min(...ok95.map(g => g.t))}–${Math.max(...ok95.map(g => g.t))} °C\n`;
-    else t += `⚠️ No setpoint reaches 95% compliance: coil at risk.\n`;
-       if (best.t <= tHistMin || best.t >= tHistMax || (vGrid.length > 1 && (best.v === vMin || best.v === vMax))) t += `⚠️ Optimum at historical boundary: validate on line.\n`;
+    t += `Joint compliance probability: ${(best.pOk * 100).toFixed(0)} %\n`;
+    if (maxP < .95) t += `⚠️ No setpoint reaches 95% compliance: coil at risk.\n`;
+
     if (f.includes('Pos')) {
       const zones = [{lbl:'Head / End-E (0–50 m)', pos:50}, {lbl:'Body (800 m)', pos:800}, {lbl:'Tail / Begin-B (1550 m)', pos:1550}];
       const prof = zones.map(z => {
-        const r = {...inp, T_recuit: best.t, V_galva: best.v, Pos: z.pos};
-        const p = predAll(r), po = pOk(p, r);
+        const rz = {...best.r, Pos: z.pos};
+        const p = predAll(rz), po = pOk(p, rz);
         return {lbl: z.lbl, p, po: Math.round(po * 100)};
       });
       const minZone = prof.reduce((m, c) => c.po < m.po ? c : m);
       t += `⚠️ FIXED-SETPOINT LENGTH CHECK: Across coil length under this fixed setting, ${minZone.lbl} is the limiting section (${minZone.po}% compliance).\n`;
-      let ph = `<b>Fixed-Setpoint Robustness Across Coil Length (T = ${best.t}°C${isNaN(best.v)?'':', V = '+best.v.toFixed(0)})</b><table><tr style="background:#f1f5f9"><th>Coil Section</th><th>Predicted Rp</th><th>Predicted Rm</th>${useA?'<th>Predicted A%</th>':''}<th>Compliance Prob.</th></tr>`;
+      let ph = `<b>Fixed-Setpoint Robustness Across Coil Length</b><table><tr style="background:#f1f5f9"><th>Coil Section</th><th>Predicted Rp</th><th>Predicted Rm</th>${useA ? '<th>Predicted A%</th>' : ''}<th>Compliance Prob.</th></tr>`;
       prof.forEach(z => {
         const bg = z.po >= 80 ? '#dcfce7' : z.po >= 50 ? '#fef9c3' : '#fee2e2';
-        ph += `<tr style="background:${bg}"><td><b>${z.lbl}</b></td><td>${z.p[0].toFixed(0)} MPa</td><td>${z.p[1].toFixed(0)} MPa</td>${useA?`<td>${z.p[2].toFixed(1)} %</td>`:''}<td><b>${z.po}%</b></td></tr>`;
+        ph += `<tr style="background:${bg}"><td><b>${z.lbl}</b></td><td>${z.p[0].toFixed(0)} MPa</td><td>${z.p[1].toFixed(0)} MPa</td>${useA ? `<td>${z.p[2].toFixed(1)} %</td>` : ''}<td><b>${z.po}%</b></td></tr>`;
       });
       $('simProfile').innerHTML = ph + `</table>`;
     }
 
-    const ts = Array.from({length:5}, (_,i) => best.t - 4 + 2*i);
-    const sp = vGrid.length > 1 ? [...new Set([Math.round(vMin), Math.round(best.v), Math.round(vMax)])].sort((a,b) => a-b) : [vGrid[0]];
-    let h = `<b>Sensitivity Grid</b><table><tr style="background:#f1f5f9"><th>Speed \\ T</th>${ts.map(x => `<th>${x} °C</th>`).join('')}</tr>`;
+    const ts = Array.from({length:5}, (_,i) => best.t - 4 + 2 * i);
+    const sp = vGrid.length > 1 ? [...new Set([Math.round(vMin), Math.round(best.v), Math.round(vMax)])].sort((a,b) => a - b) : [vGrid[0]];
+    let h = `<b>Sensitivity Grid (at recommended T_cool${useTc ? '=' + best.tc.toFixed(0) + '°C' : ''} & SPM${useSPM ? '=' + best.spm.toFixed(2) + '%' : ''})</b><table><tr style="background:#f1f5f9"><th>Speed \\ T</th>${ts.map(x => `<th>${x} °C</th>`).join('')}</tr>`;
     sp.forEach(vg => {
       h += `<tr><td><b>${isNaN(vg) ? 'Standard' : 'V = ' + vg}</b></td>`;
       ts.forEach(x => {
-        const r = {...inp, T_recuit:x, V_galva:vg}, p = predAll(r), po = pOk(p, r);
+        const rs = {...best.r, T_recuit: x, V_galva: vg}, p = predAll(rs), po = pOk(p, rs);
         const bg = po >= .8 ? '#dcfce7' : po >= .5 ? '#fef9c3' : '#fee2e2';
         const isB = x === best.t && (isNaN(vg) || Math.abs(vg - best.v) < 1);
-        h += `<td style="background:${bg};${isB ? 'border:3px solid #16a34a' : ''}"><b>Rp ${p[0].toFixed(0)}</b> | Rm ${p[1].toFixed(0)}${useA ? ' | A ' + p[2].toFixed(1) : ''}<br><small>Conf. ${(po*100).toFixed(0)}%</small></td>`;
+        h += `<td style="background:${bg};${isB ? 'border:3px solid #16a34a' : ''}"><b>Rp ${p[0].toFixed(0)}</b> | Rm ${p[1].toFixed(0)}${useA ? ' | A ' + p[2].toFixed(1) : ''}<br><small>Conf. ${(po * 100).toFixed(0)}%</small></td>`;
       });
       h += '</tr>';
     });
-
     $('simTab').innerHTML = h + `</table><div style="font-size:.78em;color:#64748b;margin-top:4px">Green ≥ 80% | Yellow 50–80% | Red &lt; 50% | thick border: recommended setpoint</div>`;
   }
 
