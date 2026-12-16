@@ -560,8 +560,8 @@ function splitPValue(L, R) {
 function formatSplit(feat, op, thr, rows = []) {
   if (feat === 'P_HJ') {
     const meaning = op === '≤'
-      ? 'Optimal annealing — strength preserved [■]'
-      : 'Over-annealing — grain/precipitate coarsening risk [▲]';
+      ? 'Low thermal load [■]'
+      : 'High thermal load [▲]';
     return `Thermal Soak P_HJ ${op} ${thr.toFixed(0)} (${meaning})`;
   }
   if (feat === 'DeltaT_Zn') return `Cool-to-Zinc ΔT (T_cool - T_zinc) ${op} ${thr.toFixed(1)} °C`;
@@ -572,7 +572,7 @@ function formatSplit(feat, op, thr, rows = []) {
   return `${feat} ${op} ${thr.toFixed(2)}${units[feat] || ''}`;
 }
 
-
+  
 function simplifyRule(conds) {
   const activeRows = curReg === 'All' ? data : data.filter(d => d.Regime === curReg);
   const bounds = {};
@@ -684,15 +684,27 @@ function updateScatter() {
     return d.P_HJ <= phjSplit.thr ? 'square' : 'triangle-up';
   };
 
-  const traces = Object.values(ST).map(st => {
+  const traces = [];
+  Object.values(ST).forEach(st => {
     const p = rows.filter(d => d.Statut === st);
-    return {
+    // 1. Entrée de légende toujours en cercle uniforme
+    traces.push({
+      x: [null], y: [null],
+      mode: 'markers', type: 'scatter',
+      name: `${st} (${p.length})`,
+      legendgroup: st,
+      marker: { color: COLORS[st], symbol: 'circle', size: 9 }
+    });
+    // 2. Points réels avec formes dynamiques (sans polluer la légende)
+    traces.push({
       x: p.map(d => d[xk]),
       y: p.map(d => d[yk]),
       customdata: p.map(d => data.indexOf(d)),
       mode: 'markers',
       type: 'scatter',
       name: `${st} (${p.length})`,
+      legendgroup: st,
+      showlegend: false,
       marker: {
         color: COLORS[st],
         symbol: p.map(getShape),
@@ -702,11 +714,11 @@ function updateScatter() {
       },
       text: p.map(d => {
         const phjTag = (phjSplit && !isNaN(d.P_HJ))
-          ? `<br>P_HJ: ${d.P_HJ.toFixed(0)} (${d.P_HJ <= phjSplit.thr ? '■ Optimal' : '▲ Over-annealed'})`
+          ? `<br>P_HJ: ${d.P_HJ.toFixed(0)} (${d.P_HJ <= phjSplit.thr ? '■ Low thermal load' : '▲ High thermal load'})`
           : (!isNaN(d.P_HJ) ? `<br>P_HJ: ${d.P_HJ.toFixed(0)}` : '');
         return `${d.CoilID ? 'Coil ' + d.CoilID + '<br>' : ''}Rp ${d.Rp} | Rm ${d.Rm}${isNaN(d.A) ? '' : ' | A ' + d.A + '%'}<br>Th ${d.Th} | CT ${d.CT}${C.route === 'HSM' ? '' : ` | CR ${d.CR} | T ${d.T_recuit} | V ${d.V_galva}${isNaN(d.SPM) ? '' : ' | SPM ' + d.SPM + '%'}`}${phjTag}`;
       })
-    };
+    });
   });
 
   if (selectedIdx !== null && data[selectedIdx]) {
@@ -736,8 +748,8 @@ function updateScatter() {
   if (phjSplit) {
     const parentTxt = phjSplit.conds.map(c => `${c.f} ${c.op} ${c.thr.toFixed(2)}`).join(' & ');
     annotations.push({
-      x: 0.01, xref: 'paper', y: 1.07, yref: 'paper',
-      text: `<b>${parentTxt ? parentTxt + ' : ' : ''}</b> ■ P_HJ ≤ ${phjSplit.thr.toFixed(0)} (Optimal) &nbsp;|&nbsp; ▲ P_HJ > ${phjSplit.thr.toFixed(0)} (Over-annealing) &nbsp;|&nbsp; ● Other`,
+      x: 0.0, xref: 'paper', y: 1.13, yref: 'paper',
+      text: `<b>${parentTxt ? parentTxt + ' : ' : ''}</b> ■ P_HJ ≤ ${phjSplit.thr.toFixed(0)} (Low thermal load) &nbsp;|&nbsp; ▲ P_HJ > ${phjSplit.thr.toFixed(0)} (High thermal load) &nbsp;|&nbsp; ● Other`,
       showarrow: false, xanchor: 'left', font: { size: 11.5, color: '#334155' }
     });
   }
@@ -764,7 +776,7 @@ function updateScatter() {
   });
 
   Plotly.newPlot('scatterPlot', traces, {
-    margin: { t: 42, l: 55, r: 95, b: 50 },
+    margin: { t: 58, l: 55, r: 95, b: 50 },
     xaxis: { title: xk },
     yaxis: { title: yk },
     shapes,
