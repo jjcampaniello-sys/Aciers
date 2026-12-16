@@ -820,14 +820,13 @@ function uncFactor(m, row) {
   return Math.sqrt(1 + Math.max(0, lev));
 }
 
-
-function cvRes(tr, f, q, ys) {
+function cvRes(tr, f, q, ys, lam = 5e-2) {
   const g = tr.map((r,i) => r.CoilID || 'i'+i), u = [...new Set(g)], K = Math.min(5, u.length);
   const res = Array(tr.length);
   for (let k = 0; k < K; k++) {
     const val = new Set(u.filter((_,i) => i % K === k));
     const tIn = tr.filter((_,i) => !val.has(g[i]));
-    const ms = ys.map(y => fitModel(tIn, f, q, y)); if (ms.some(m => !m)) return null;
+    const ms = ys.map(y => fitModel(tIn, f, q, y, lam)); if (ms.some(m => !m)) return null;
     tr.forEach((r,i) => { if (val.has(g[i])) res[i] = ys.map((y,t) => r[y] - pred(ms[t], r)); });
   }
   return res;
@@ -900,15 +899,23 @@ const f = candFeats.filter(c => (!isHSM && optCols.includes(c)) ? cov(c) >= .8 :
   if (tr.length < 30) { out.innerText = 'Insufficient data (< 30 complete tests).'; return; }
   const ys = useA ? ['Rp','Rm','A'] : ['Rp','Rm'];
 
-   const cands = [0, 1, 2].map(q => ({q, R: cvRes(tr, f, q, ys)})).filter(c => c.R);
+  const lams = [0.01, 0.05, 0.2, 0.5, 1.5, 5.0];
+  const cands = [];
+  for (const q of) {
+    for (const lam of lams) {
+      const R = cvRes(tr, f, q, ys, lam);
+      if (R) cands.push({q, lam, R, sc: cvScore(R, tr, ys)});
+    }
+  }
   if (!cands.length) { out.innerText = 'Calibration failed (collinearity).'; return; }
-  cands.forEach(c => c.sc = cvScore(c.R, tr, ys));
-  let bestC = cands[0];
-  for (let i = 1; i < cands.length; i++) if (cands[i].sc < bestC.sc - 0.015) bestC = cands[i];
-  const q = bestC.q, R = bestC.R;
-  const modName = q === 2 ? 'piecewise spline + interactions' : q === 1 ? 'quadratic + interactions' : 'linear';
+  // Sélectionne d'abord le meilleur lam pour chaque forme q, puis ne garde une forme plus complexe que si elle améliore le score d'au moins 1.5%
+  const bestByQ = [0, 1, 2].map(q => cands.filter(c => c.q === q).sort((a,b) => a.sc - b.sc)[0]).filter(Boolean);
+  let bestC = bestByQ[0];
+  for (let i = 1; i < bestByQ.length; i++) if (bestByQ[i].sc < bestByQ[i].sc - 0.015) bestC = bestByQ[i];
+  const q = bestC.q, bestLam = bestC.lam, R = bestC.R;
+  const modName = `${q === 2 ? 'piecewise spline + interactions' : q === 1 ? 'quadratic + interactions' : 'linear'} (λ=${bestLam})`;
+  const ms = ys.map(y => fitModel(tr, f, q, y, bestLam));
 
-  const ms = ys.map(y => fitModel(tr, f, q, y));
   const sdv = ys.map((_,t) => Math.sqrt(R.reduce((a,r) => a+r[t]**2, 0)/R.length));
   const r2 = ys.map((y,t) => { const m = tr.reduce((a,r) => a+r[y], 0)/tr.length; return 1 - R.reduce((a,r) => a+r[t]**2, 0)/tr.reduce((a,r) => a+(r[y]-m)**2, 0); });
   const S = ys.map((_,i) => ys.map((_,j) => R.reduce((a,r) => a+r[i]*r[j], 0)/R.length));
