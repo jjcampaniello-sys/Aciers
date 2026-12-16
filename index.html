@@ -608,10 +608,12 @@ function buildTree(rows, feats, depth, conds) {
         if (L.length < C.leaf || R.length < C.leaf) continue;
         // Garde-fou physique : rejeter tout biais opérateur où augmenter SPM augmente les rebuts doux
         if (f === 'SPM') {
-          const softL = L.filter(r => r.Statut === ST.DOUX).length / L.length;
-          const softR = R.filter(r => r.Statut === ST.DOUX).length / R.length;
-          if (softR > softL + 0.05) continue;
-        }
+  const softL = L.filter(r => r.Statut === ST.DOUX).length / L.length;
+  const softR = R.filter(r => r.Statut === ST.DOUX).length / R.length;
+  const hardL = L.filter(r => r.Statut === ST.DUR).length / L.length;
+  const hardR = R.filter(r => r.Statut === ST.DUR).length / R.length;
+  if (softR > softL + 0.05 || hardL > hardR + 0.05) continue;
+}
         const gain = g0 - (L.length/n)*gini(L) - (R.length/n)*gini(R);
         if (gain > best.gain) {
           const pVal = splitPValue(L, R);
