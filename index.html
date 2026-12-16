@@ -96,6 +96,9 @@
     <div><label>HSM low (blank = auto, P20 of regime):</label><input type="number" id="c_hlo" step="0.01"></div>
     <div><label>HSM high (blank = auto, P80 of regime):</label><input type="number" id="c_hhi" step="0.01"></div>
     <div><label><input type="checkbox" id="c_single" checked style="width:auto"> Single regime (thickness = feature)</label></div>
+    <label style="display:inline-flex;align-items:center;gap:6px;margin-left:14px;font-weight:600;cursor:pointer;">
+  <input type="checkbox" id="incMet" checked onchange="updateRegime()"> Include Metallurgical Indices (P_HJ, Θ, ΔT) in CART
+</label>
   </div>
 </div>
 
@@ -455,10 +458,13 @@ function markBestPath(node) {
 
 function updateRegime() {
   const rows = curReg === 'All' ? data : data.filter(d => d.Regime === curReg);
-    runAutomatedDiagnosis(rows, window.lastAuditLines || [], curReg);
-  const cand = C.route === 'HSM'
-  ? ['CT', 'V_rot', 'TF7']
-  : ['T_recuit', 'V_galva', 'P_HJ', 'Theta_DP', 'Bainite_Idx', 'SPM', 'T_cool', 'T_zinc', 'DeltaT_Zn', 'CT', 'V_rot', 'CR', 'TF7'];
+  runAutomatedDiagnosis(rows, window.lastAuditLines || [], curReg);
+  const metFeats = ['P_HJ', 'Theta_DP', 'Bainite_Idx', 'DeltaT_Zn'];
+  const incMet = $('c_cartMet') ? $('c_cartMet').checked : true;
+  const cand = (C.route === 'HSM'
+    ? ['CT', 'V_rot', 'TF7']
+    : ['T_recuit', 'V_galva', 'P_HJ', 'Theta_DP', 'Bainite_Idx', 'SPM', 'T_cool', 'T_zinc', 'DeltaT_Zn', 'CT', 'V_rot', 'CR', 'TF7']
+  ).filter(k => incMet || !metFeats.includes(k));
   if ($('c_cartPos') && $('c_cartPos').checked) cand.push('Pos');
 
   const feats = cand.filter(k => rows.filter(d => !isNaN(d[k])).length >= 0.8 * rows.length);
