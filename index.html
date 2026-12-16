@@ -891,7 +891,8 @@ inp.Bainite_Idx = (C.grade === 'HYBRID' && !isNaN(inp.T_cool) && !isNaN(inp.V_ga
     ? ['CT','V_rot','Th','Nb_eff','C_eq','Pos','TF7']
                 : ['T_recuit','V_galva','SPM','T_cool','T_zinc','CT','V_rot','CR','Th','Nb_eff','C_eq','Pos','TF7'];
 
-  const f = candFeats.filter(c => (!isHSM && (c === 'T_recuit' || c === 'V_galva')) ? cov(c) >= .8 : !isNaN(inp[c]) && cov(c) >= .8);
+  const optCols = ['T_recuit', 'V_galva', 'SPM', 'T_cool'];
+const f = candFeats.filter(c => (!isHSM && optCols.includes(c)) ? cov(c) >= .8 : !isNaN(inp[c]) && cov(c) >= .8);
 
   let tr = pool.filter(d => f.every(c => !isNaN(d[c])));
   let useA = C.hasA;
@@ -1116,7 +1117,7 @@ if (!isHSM && f.includes('SPM')) {
   let predLine = '', compLine = '';
 
   lines.forEach(l => {
-    if (l.startsWith('SETPOINT ')) mainVal = l.replace('SETPOINT ', '').replace(' | RECOMMENDED SPEED = ', ' | Speed = ') + ' m/min';
+   if (l.startsWith('SETPOINT ')) mainVal = l.replace('SETPOINT ', '');
     else if (l.startsWith('Predicted:')) predLine = l.replace('Predicted: ', '');
     else if (l.startsWith('Joint compliance probability:')) compLine = l.replace('Joint compliance probability: ', '').trim();
     else if (l.startsWith('⚠️')) warns.push(l.replace(/^⚠️\s*/, ''));
