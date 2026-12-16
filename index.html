@@ -471,7 +471,7 @@ function updateRegime() {
   if (tree) {
     markBestPath(tree);
     $('treeView').style.display = 'block';
-    $('treeView').innerHTML = renderTreeHTML(tree, tot, '', true, '', true);
+    $('treeView').innerHTML = renderTreeHTML(tree, tot, '', true, '', true,'',rows);
     const bestLeaf = [...curLeaves].sort((a,b) => (b.okRate - a.okRate) || (b.n - a.n))[0];
     if (bestLeaf) {
       banner.classList.remove('hidden');
@@ -550,8 +550,26 @@ function splitPValue(L, R) {
   }
   return minP;
 }
+function formatSplit(feat, op, thr, rows = []) {
+  if (feat === 'P_HJ') {
+    const vs = rows.map(r => r.V_galva).filter(v => !isNaN(v) && v > 0);
+    if (vs.length) {
+      const vMed = quant(vs, 0.5);
+      const tEq = (thr / (20 + Math.log10(Math.max(1e-4, 1 / vMed)))) - 273.15;
+      return `Thermal Soak P_HJ ${op} ${thr.toFixed(0)} (≈ T_recuit ${op} ${tEq.toFixed(0)}°C @ ${vMed.toFixed(0)} m/min)`;
+    }
+    return `Thermal Soak P_HJ ${op} ${thr.toFixed(0)}`;
+  }
+  if (feat === 'DeltaT_Zn') return `Cool-to-Zinc ΔT (T_cool - T_zinc) ${op} ${thr.toFixed(1)} °C`;
+  if (feat === 'Theta_DP') return `Intercritical Austenite Θ ${op} ${(thr * 100).toFixed(0)}% (Ac1→Ac3)`;
+  if (feat === 'Bainite_Idx') return `Bainitic Hold Index (T_cool/√V) ${op} ${thr.toFixed(1)}`;
+  if (feat === 'Potentiel_HSM') return `HSM Cooling Potential ${op} ${thr.toFixed(2)}`;
+  const units = { T_recuit:' °C', T_cool:' °C', T_zinc:' °C', CT:' °C', TF7:' °C', V_galva:' m/min', SPM:'%', CR:'%', Th:' mm', Pos:' m' };
+  return `${feat} ${op} ${thr.toFixed(2)}${units[feat] || ''}`;
+}
 
 function simplifyRule(conds) {
+  const activeRows = curReg === 'All' ? data : data.filter(d => d.Regime === curReg);
   const bounds = {};
   const order = [];
   conds.forEach(c => {
@@ -565,9 +583,9 @@ function simplifyRule(conds) {
   });
   return order.map(f => {
     const { min, max } = bounds[f];
-    if (min > -Infinity && max < Infinity) return `${min.toFixed(2)} < ${f} ≤ ${max.toFixed(2)}`;
-    if (max < Infinity) return `${f} ≤ ${max.toFixed(2)}`;
-    return `${f} > ${min.toFixed(2)}`;
+    if (min > -Infinity && max < Infinity) return `${formatSplit(f, '>', min, activeRows)} AND ${formatSplit(f, '≤', max, activeRows)}`;
+    if (max < Infinity) return formatSplit(f, '≤', max, activeRows);
+    return formatSplit(f, '>', min, activeRows);
   }).join(' AND ');
 }
 
@@ -608,7 +626,7 @@ function buildTree(rows, feats, depth, conds) {
   }
 }
 
-function renderTreeHTML(node, tot, prefix = '', isLast = true, label = '', onBest = false, pStr = '') {
+function renderTreeHTML(node, tot, prefix = '', isLast = true, label = '', onBest = false, pStr = '', rows = []) {
   const conn = label ? (isLast ? '└── ' : '├── ') : '';
   const nextPref = label ? prefix + (isLast ? '    ' : '│   ') : '';
   const style = onBest ? 'font-weight:700;color:#15803d;' : '';
@@ -620,8 +638,8 @@ function renderTreeHTML(node, tot, prefix = '', isLast = true, label = '', onBes
     const head = `<span style="${style}">${esc(rawHead)}</span>`;
     return [
       head,
-      renderTreeHTML(node.left, tot, nextPref, false, `${node.feat} ≤ ${node.thr.toFixed(2)}`, onBest && node.bestSide === 'L', childP),
-      renderTreeHTML(node.right, tot, nextPref, true, `${node.feat} > ${node.thr.toFixed(2)}`, onBest && node.bestSide === 'R', childP)
+      renderTreeHTML(node.left, tot, nextPref, false, formatSplit(node.feat, '≤', node.thr, rows), onBest && node.bestSide === 'L', childP, rows),
+      renderTreeHTML(node.right, tot, nextPref, true, formatSplit(node.feat, '>', node.thr, rows), onBest && node.bestSide === 'R', childP, rows)
     ].join('\n');
   }
   const pct = (100 * node.n / tot).toFixed(1);
@@ -630,6 +648,7 @@ function renderTreeHTML(node, tot, prefix = '', isLast = true, label = '', onBes
   const rawLine = label ? `${prefix}${conn}${label}  ${leafInfo}` : `All Coils  ${leafInfo}`;
   return `<span style="${style}">${esc(rawLine)}</span>`;
 }
+
 
 function collectThresholds(node, xk, yk, out = { x: [], y: [] }) {
   if (!node || !node.feat) return out;
