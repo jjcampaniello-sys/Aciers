@@ -81,6 +81,7 @@
         <option value="HSLA">HSLA (Microalloyed Nb/Ti)</option>
         <option value="CMN">C-Mn / Mild Steel</option>
         <option value="AHSS">DP / AHSS (Multiphase)</option>
+        <option value="HYBRID">HYBRID (HSLA + Martensite / Bainite)</option>
       </select>
     </div>
     <div><label>Test direction (fixed for analysis):</label>
@@ -275,11 +276,32 @@ const doux = it.Rp < C.rp, dur = it.Rm > C.rm, duct = !isNaN(it.A) && it.A <= C.
 const n = doux + dur + duct;
 it.Statut = n > 1 ? ST.MULT : doux ? ST.DOUX : dur ? ST.DUR : duct ? ST.DUCT : ST.OK;
 if (![it.Nb,it.N,it.Ti].some(isNaN)) it.Nb_eff = it.Nb - Math.max(0, 6.64 * (it.N - 0.292 * it.Ti));
-    if (![it.C,it.Mn].some(isNaN)) {
-      it.C_eq = C.grade === 'AHSS'
-        ? it.C + (it.Mn + (it.Si||0))/6 + ((it.Cr||0) + (it.Mo||0))/5 + 5*(it.B||0)
-        : it.C + it.Mn/6;
-    }
+   if (![it.C, it.Mn].some(isNaN)) {
+  it.C_eq = (C.grade === 'AHSS' || C.grade === 'HYBRID')
+    ? it.C + (it.Mn + (it.Si || 0)) / 6 + ((it.Cr || 0) + (it.Mo || 0)) / 5 + 5 * (it.B || 0)
+    : it.C + it.Mn / 6;
+}
+if (!isNaN(it.V_rot) && it.CT > 400) it.Potentiel_HSM = it.V_rot / (it.CT - 400);
+if (!isNaN(it.T_recuit) && !isNaN(it.V_galva) && it.V_galva > 0) {
+  const tHours = (60 / it.V_galva) / 60;
+  it.P_HJ = (it.T_recuit + 273.15) * (20 + Math.log10(Math.max(1e-4, tHours)));
+}
+if (!isNaN(it.T_cool) && !isNaN(it.T_zinc) && it.T_zinc > 0) {
+  it.DeltaT_Zn = it.T_cool - it.T_zinc;
+}
+if ((C.grade === 'AHSS' || C.grade === 'HYBRID') && ![inp.C, inp.Mn].some(isNaN)) {
+  const ac1 = 723 - 10.7 * inp.Mn - 16.9 * (inp.Ni || 0) + 29.1 * (inp.Si || 0) + 16.9 * (inp.Cr || 0);
+  const ac3 = 910 - 203 * Math.sqrt(inp.C) + 44.7 * (inp.Si || 0) - 11 * inp.Mn + 31.5 * (inp.Mo || 0) - 15.2 * (inp.Ni || 0);
+  t += `ℹ️ Estimated critical temperatures (Andrews): Ac1 ≈ ${ac1.toFixed(0)} °C | Ac3 ≈ ${ac3.toFixed(0)} °C (intercritical window).\n`;
+  if (C.grade === 'HYBRID') {
+    t += `ℹ️ HYBRID (HSLA + Martensite/Bainite) envelope: Balance upstream Nb(C,N) precipitation (CT) with intercritical austenite fraction (Theta_DP) and post-cooling hold (T_cool / speed) to control bainite vs. fresh martensite ratio.\n`;
+  }
+}
+
+if (C.grade === 'HYBRID' && !isNaN(it.T_cool) && !isNaN(it.V_galva) && it.V_galva > 0) {
+  it.Bainite_Idx = it.T_cool / Math.sqrt(it.V_galva);
+}
+
 
 if (!isNaN(it.V_rot) && it.CT > 400) it.Potentiel_HSM = it.V_rot / (it.CT - 400);
   if (!isNaN(it.T_recuit) && !isNaN(it.V_galva) && it.V_galva > 0) {
@@ -401,7 +423,7 @@ function render() {
 
   const nc = (C.route === 'HSM'
     ? ['CT','V_rot','Potentiel_HSM','Th','Nb_eff','C_eq','Pos','TF7','A']
-    : ['T_recuit','V_galva','P_HJ','Theta_DP','SPM','T_cool','T_zinc','DeltaT_Zn','CT','V_rot','Potentiel_HSM','CR','Th','Nb_eff','C_eq','Pos','TF7','A']
+    : ['T_recuit','V_galva','P_HJ','Theta_DP','Bainite_Idx','SPM','T_cool','T_zinc','DeltaT_Zn','CT','V_rot','Potentiel_HSM','CR','Th','Nb_eff','C_eq','Pos','TF7','A']
   ).filter(k => data.some(d => !isNaN(d[k])));
   ['xSel','ySel'].forEach((id, idx) => { $(id).innerHTML = nc.map(k => `<option>${k}</option>`).join(''); $(id).selectedIndex = Math.min(idx, nc.length-1); });
 
@@ -435,8 +457,8 @@ function updateRegime() {
   const rows = curReg === 'All' ? data : data.filter(d => d.Regime === curReg);
     runAutomatedDiagnosis(rows, window.lastAuditLines || [], curReg);
   const cand = C.route === 'HSM'
-    ? ['CT', 'V_rot', 'TF7']
-    : ['T_recuit', 'V_galva', 'SPM', 'T_cool', 'T_zinc', 'CT', 'V_rot', 'CR', 'TF7'];
+  ? ['CT', 'V_rot', 'TF7']
+  : ['T_recuit', 'V_galva', 'P_HJ', 'Theta_DP', 'Bainite_Idx', 'SPM', 'T_cool', 'T_zinc', 'DeltaT_Zn', 'CT', 'V_rot', 'CR', 'TF7'];
   if ($('c_cartPos') && $('c_cartPos').checked) cand.push('Pos');
 
   const feats = cand.filter(k => rows.filter(d => !isNaN(d[k])).length >= 0.8 * rows.length);
@@ -848,6 +870,16 @@ function simulate() {
     ? (C.grade === 'AHSS' ? inp.C + (inp.Mn + (inp.Si||0))/6 + ((inp.Cr||0) + (inp.Mo||0))/5 + 5*(inp.B||0) : inp.C + inp.Mn/6)
     : NaN;
   inp.Potentiel_HSM = !isNaN(inp.V_rot) && inp.CT > 400 ? inp.V_rot/(inp.CT-400) : NaN;
+inp.P_HJ = (!isNaN(inp.T_recuit) && !isNaN(inp.V_galva) && inp.V_galva > 0)
+  ? (inp.T_recuit + 273.15) * (20 + Math.log10(Math.max(1e-4, (60 / inp.V_galva) / 60))) : NaN;
+inp.DeltaT_Zn = (!isNaN(inp.T_cool) && !isNaN(inp.T_zinc) && inp.T_zinc > 0) ? inp.T_cool - inp.T_zinc : NaN;
+if ((C.grade === 'AHSS' || C.grade === 'HYBRID') && ![inp.C, inp.Mn, inp.T_recuit].some(isNaN)) {
+  const ac1 = 723 - 10.7 * inp.Mn + 29.1 * (inp.Si || 0) + 16.9 * (inp.Cr || 0);
+  const ac3 = 910 - 203 * Math.sqrt(Math.max(0, inp.C)) + 44.7 * (inp.Si || 0) - 11 * inp.Mn + 31.5 * (inp.Mo || 0);
+  inp.Theta_DP = ac3 > ac1 + 10 ? (inp.T_recuit - ac1) / (ac3 - ac1) : NaN;
+}
+inp.Bainite_Idx = (C.grade === 'HYBRID' && !isNaN(inp.T_cool) && !isNaN(inp.V_galva) && inp.V_galva > 0)
+  ? inp.T_cool / Math.sqrt(inp.V_galva) : NaN;
 
   const reg = regime(inp.Th);
   let pool = data.filter(d => d.Regime === reg), note = '';
@@ -891,10 +923,17 @@ function simulate() {
 if (!isHSM && f.includes('T_recuit')) {
   const pLowT = predAll({...inp, T_recuit: 775})[1];
   const pHighT = predAll({...inp, T_recuit: 805})[1];
-  if (C.grade !== 'AHSS' && pHighT > pLowT + 8) {
+  if ((C.grade === 'HSLA' || C.grade === 'CMN') && pHighT > pLowT + 8) {
     t += `⚠️ PHYSICS AUDIT DISCREPANCY: Model shows Rm increasing (+${(pHighT - pLowT).toFixed(0)} MPa) at higher annealing T° (contrary to standard ferrite recrystallization/softening). Check for sensor drift, unrecorded SPM variation, or campaign covariation.\n`;
-  } else if (C.grade === 'AHSS' && pHighT < pLowT - 8) {
-    t += `⚠️ PHYSICS AUDIT DISCREPANCY: Model shows Rm decreasing (${(pHighT - pLowT).toFixed(0)} MPa) at higher intercritical T° (contrary to expected higher martensite fraction). Check cooling rate or chemistry covariation.\n`;
+  } else if ((C.grade === 'AHSS' || C.grade === 'HYBRID') && pHighT < pLowT - 8) {
+    t += `⚠️ PHYSICS AUDIT DISCREPANCY: Model shows Rm decreasing (${(pHighT - pLowT).toFixed(0)} MPa) at higher intercritical T° (contrary to expected higher martensite/bainite fraction). Check cooling rate or chemistry covariation.\n`;
+  }
+}
+if (!isHSM && f.includes('SPM')) {
+  const pLowSPM = predAll({...inp, SPM: 0.8})[1];
+  const pHighSPM = predAll({...inp, SPM: 1.6})[1];
+  if (pHighSPM < pLowSPM - 8) {
+    t += `⚠️ SPM OPERATOR-BIAS AUDIT: Model predicts lower Rm (${(pHighSPM - pLowSPM).toFixed(0)} MPa) at higher SPM (contrary to work-hardening physics). This indicates historical operator compensation (applying lower SPM on harder coils) rather than causality—keep SPM inside validated window.\n`;
   }
 }
 
