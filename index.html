@@ -282,6 +282,19 @@ if (![it.Nb,it.N,it.Ti].some(isNaN)) it.Nb_eff = it.Nb - Math.max(0, 6.64 * (it.
     }
 
 if (!isNaN(it.V_rot) && it.CT > 400) it.Potentiel_HSM = it.V_rot / (it.CT - 400);
+  if (!isNaN(it.T_recuit) && !isNaN(it.V_galva) && it.V_galva > 0) {
+  const tHours = (60 / it.V_galva) / 60; // temps relatif normalisé (h)
+  it.P_HJ = (it.T_recuit + 273.15) * (20 + Math.log10(Math.max(1e-4, tHours)));
+}
+if (!isNaN(it.T_cool) && !isNaN(it.T_zinc) && it.T_zinc > 0) {
+  it.DeltaT_Zn = it.T_cool - it.T_zinc;
+}
+if (C.grade === 'AHSS' && ![it.C, it.Mn, it.T_recuit].some(isNaN)) {
+  const ac1 = 723 - 10.7 * it.Mn + 29.1 * (it.Si || 0) + 16.9 * (it.Cr || 0);
+  const ac3 = 910 - 203 * Math.sqrt(Math.max(0, it.C)) + 44.7 * (it.Si || 0) - 11 * it.Mn + 31.5 * (it.Mo || 0);
+  if (ac3 > ac1 + 10) it.Theta_DP = (it.T_recuit - ac1) / (ac3 - ac1);
+}
+
 it.Regime = regime(it.Th);
 all.push(it);
 });
@@ -386,10 +399,10 @@ function render() {
       return `<tr><td><b>${r}</b></td><td>${n}</td><td>${ok}</td><td>${sub.filter(d=>d.Statut===ST.DOUX).length}</td><td>${sub.filter(d=>d.Statut===ST.DUR).length}</td><td>${sub.filter(d=>d.Statut===ST.DUCT).length}</td><td>${sub.filter(d=>d.Statut===ST.MULT).length}</td><td><b>${(100*(n-ok)/n).toFixed(1)}%</b></td></tr>`;
     }).join('') + `</table>`;
 
-       const nc = (C.route === 'HSM'
-    ? ['CT','V_rot','Potentiel_HSM','Th','Nb_eff','C_eq','Pos','TF7','A']
-                : ['T_recuit','V_galva','SPM','T_cool','T_zinc','CT','V_rot','Potentiel_HSM','CR','Th','Nb_eff','C_eq','Pos','TF7','A']
-  ).filter(k => data.some(d => !isNaN(d[k])));
+ const cand = C.route === 'HSM'
+  ? ['CT', 'V_rot', 'TF7']
+  : ['T_recuit', 'V_galva', 'P_HJ', 'Theta_DP', 'SPM', 'T_cool', 'T_zinc', 'DeltaT_Zn', 'CT', 'V_rot', 'CR', 'TF7'];
+
   ['xSel','ySel'].forEach((id, idx) => { $(id).innerHTML = nc.map(k => `<option>${k}</option>`).join(''); $(id).selectedIndex = Math.min(idx, nc.length-1); });
 
   $('coilSel').innerHTML = `<option value="">-- Manual entry --</option>` + data.map((d,i) => `<option value="${i}">${esc(d.CoilID || 'Coil '+(i+1))} | Th=${d.Th} | ${d.Statut}</option>`).join('');
@@ -875,6 +888,15 @@ function simulate() {
     return c / E.length;
   };
   const predAll = row => ms.map(m => pred(m, row));
+if (!isHSM && f.includes('T_recuit')) {
+  const pLowT = predAll({...inp, T_recuit: 775})[1];
+  const pHighT = predAll({...inp, T_recuit: 805})[1];
+  if (C.grade !== 'AHSS' && pHighT > pLowT + 8) {
+    t += `⚠️ PHYSICS AUDIT DISCREPANCY: Model shows Rm increasing (+${(pHighT - pLowT).toFixed(0)} MPa) at higher annealing T° (contrary to standard ferrite recrystallization/softening). Check for sensor drift, unrecorded SPM variation, or campaign covariation.\n`;
+  } else if (C.grade === 'AHSS' && pHighT < pLowT - 8) {
+    t += `⚠️ PHYSICS AUDIT DISCREPANCY: Model shows Rm decreasing (${(pHighT - pLowT).toFixed(0)} MPa) at higher intercritical T° (contrary to expected higher martensite fraction). Check cooling rate or chemistry covariation.\n`;
+  }
+}
 
   let t = note + `Route: ${isHSM ? 'Hot Rolling only' : 'Annealing / Galva'} | Grade: ${C.grade} | Regime ${reg} | dir. ${C.dir} | ${tr.length} tests | ${modName} model\n`;
   t += `Features: ${f.join(', ')}\n`;
