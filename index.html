@@ -96,9 +96,7 @@
     <div><label>HSM low (blank = auto, P20 of regime):</label><input type="number" id="c_hlo" step="0.01"></div>
     <div><label>HSM high (blank = auto, P80 of regime):</label><input type="number" id="c_hhi" step="0.01"></div>
     <div><label><input type="checkbox" id="c_single" checked style="width:auto"> Single regime (thickness = feature)</label></div>
-    <label style="display:inline-flex;align-items:center;gap:6px;margin-left:14px;font-weight:600;cursor:pointer;">
-  <input type="checkbox" id="incMet" checked onchange="updateRegime()"> Include Metallurgical Indices (P_HJ, Θ, ΔT) in CART
-</label>
+    
   </div>
 </div>
 
@@ -126,9 +124,12 @@
        <div class="grid" style="margin-bottom:10px">
       <div><label>X Axis:</label><select id="xSel" onchange="updateScatter()"></select></div>
       <div><label>Y Axis:</label><select id="ySel" onchange="updateScatter()"></select></div>
-      <div style="display:flex;align-items:end;padding-bottom:6px">
-        <label style="margin:0;cursor:pointer">
-          <input type="checkbox" id="c_cartPos" onchange="updateRegime()" style="width:auto"> Include Coil Position (Pos) in CART
+      <div style="display:flex;align-items:end;padding-bottom:6px;gap:14px;flex-wrap:wrap">
+        <label style="display:inline-flex;align-items:center;gap:6px;font-weight:600;cursor:pointer;">
+          <input type="checkbox" id="c_cartPos" onchange="updateRegime()"> Include Coil Position (Pos) in CART
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-weight:600;cursor:pointer;">
+          <input type="checkbox" id="c_cartMet" checked onchange="updateRegime()"> Include Metallurgical Indices (P_HJ, Θ, ΔT) in CART
         </label>
       </div>
     </div>
