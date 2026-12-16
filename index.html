@@ -559,13 +559,10 @@ function splitPValue(L, R) {
 }
 function formatSplit(feat, op, thr, rows = []) {
   if (feat === 'P_HJ') {
-    const vs = rows.map(r => r.V_galva).filter(v => !isNaN(v) && v > 0);
-    if (vs.length) {
-      const vMed = quant(vs, 0.5);
-      const tEq = (thr / (20 + Math.log10(Math.max(1e-4, 1 / vMed)))) - 273.15;
-      return `Thermal Soak P_HJ ${op} ${thr.toFixed(0)} (≈ T_recuit ${op} ${tEq.toFixed(0)}°C @ ${vMed.toFixed(0)} m/min)`;
-    }
-    return `Thermal Soak P_HJ ${op} ${thr.toFixed(0)}`;
+    const meaning = op === '≤'
+      ? 'Optimal annealing — strength preserved [■]'
+      : 'Over-annealing — grain/precipitate coarsening risk [▲]';
+    return `Thermal Soak P_HJ ${op} ${thr.toFixed(0)} (${meaning})`;
   }
   if (feat === 'DeltaT_Zn') return `Cool-to-Zinc ΔT (T_cool - T_zinc) ${op} ${thr.toFixed(1)} °C`;
   if (feat === 'Theta_DP') return `Intercritical Austenite Θ ${op} ${(thr * 100).toFixed(0)}% (Ac1→Ac3)`;
@@ -574,6 +571,7 @@ function formatSplit(feat, op, thr, rows = []) {
   const units = { T_recuit:' °C', T_cool:' °C', T_zinc:' °C', CT:' °C', TF7:' °C', V_galva:' m/min', SPM:'%', CR:'%', Th:' mm', Pos:' m' };
   return `${feat} ${op} ${thr.toFixed(2)}${units[feat] || ''}`;
 }
+
 
 function simplifyRule(conds) {
   const activeRows = curReg === 'All' ? data : data.filter(d => d.Regime === curReg);
@@ -666,10 +664,26 @@ function collectThresholds(node, xk, yk, out = { x: [], y: [] }) {
   return out;
 }
 
+function findPHJSplit(node, conds = []) {
+  if (!node || !node.feat) return null;
+  if (node.feat === 'P_HJ') return { thr: node.thr, conds };
+  return findPHJSplit(node.left, [...conds, { f: node.feat, op: '≤', thr: node.thr }])
+      || findPHJSplit(node.right, [...conds, { f: node.feat, op: '>', thr: node.thr }]);
+}
+
 function updateScatter() {
   const xk = $('xSel').value, yk = $('ySel').value;
   if (!xk || !yk) return;
   const rows = (curReg === 'All' ? data : data.filter(d => d.Regime === curReg)).filter(d => !isNaN(d[xk]) && !isNaN(d[yk]));
+  const phjSplit = findPHJSplit(currentTree);
+
+  const getShape = d => {
+    if (!phjSplit || isNaN(d.P_HJ)) return 'circle';
+    const matchParent = phjSplit.conds.every(c => !isNaN(d[c.f]) && (c.op === '≤' ? d[c.f] <= c.thr : d[c.f] > c.thr));
+    if (!matchParent) return 'circle';
+    return d.P_HJ <= phjSplit.thr ? 'square' : 'triangle-up';
+  };
+
   const traces = Object.values(ST).map(st => {
     const p = rows.filter(d => d.Statut === st);
     return {
@@ -679,8 +693,19 @@ function updateScatter() {
       mode: 'markers',
       type: 'scatter',
       name: `${st} (${p.length})`,
-      marker: { color: COLORS[st], size: 8, opacity: 0.85 },
-      text: p.map(d => `${d.CoilID ? 'Coil ' + d.CoilID + '<br>' : ''}Rp ${d.Rp} | Rm ${d.Rm}${isNaN(d.A) ? '' : ' | A ' + d.A + '%'}<br>Th ${d.Th} | CT ${d.CT}${C.route === 'HSM' ? '' : ` | CR ${d.CR} | T ${d.T_recuit} | V ${d.V_galva}${isNaN(d.SPM) ? '' : ' | SPM ' + d.SPM + '%'}`}`)
+      marker: {
+        color: COLORS[st],
+        symbol: p.map(getShape),
+        size: p.map(d => getShape(d) === 'circle' ? 8 : 10),
+        line: { color: '#0f172a', width: p.map(d => getShape(d) === 'circle' ? 0 : 1) },
+        opacity: 0.88
+      },
+      text: p.map(d => {
+        const phjTag = (phjSplit && !isNaN(d.P_HJ))
+          ? `<br>P_HJ: ${d.P_HJ.toFixed(0)} (${d.P_HJ <= phjSplit.thr ? '■ Optimal' : '▲ Over-annealed'})`
+          : (!isNaN(d.P_HJ) ? `<br>P_HJ: ${d.P_HJ.toFixed(0)}` : '');
+        return `${d.CoilID ? 'Coil ' + d.CoilID + '<br>' : ''}Rp ${d.Rp} | Rm ${d.Rm}${isNaN(d.A) ? '' : ' | A ' + d.A + '%'}<br>Th ${d.Th} | CT ${d.CT}${C.route === 'HSM' ? '' : ` | CR ${d.CR} | T ${d.T_recuit} | V ${d.V_galva}${isNaN(d.SPM) ? '' : ' | SPM ' + d.SPM + '%'}`}${phjTag}`;
+      })
     };
   });
 
@@ -707,6 +732,16 @@ function updateScatter() {
   const activeThrs = collectThresholds(currentTree, xk, yk);
   const shapes = [];
   const annotations = [];
+
+  if (phjSplit) {
+    const parentTxt = phjSplit.conds.map(c => `${c.f} ${c.op} ${c.thr.toFixed(2)}`).join(' & ');
+    annotations.push({
+      x: 0.01, xref: 'paper', y: 1.07, yref: 'paper',
+      text: `<b>${parentTxt ? parentTxt + ' : ' : ''}</b> ■ P_HJ ≤ ${phjSplit.thr.toFixed(0)} (Optimal) &nbsp;|&nbsp; ▲ P_HJ > ${phjSplit.thr.toFixed(0)} (Over-annealing) &nbsp;|&nbsp; ● Other`,
+      showarrow: false, xanchor: 'left', font: { size: 11.5, color: '#334155' }
+    });
+  }
+
   activeThrs.x.forEach(item => {
     shapes.push({
       type: 'line', x0: item.thr, x1: item.thr, y0: 0, y1: 1, yref: 'paper',
@@ -729,7 +764,7 @@ function updateScatter() {
   });
 
   Plotly.newPlot('scatterPlot', traces, {
-    margin: { t: 35, l: 55, r: 95, b: 50 },
+    margin: { t: 42, l: 55, r: 95, b: 50 },
     xaxis: { title: xk },
     yaxis: { title: yk },
     shapes,
@@ -953,6 +988,9 @@ const f = candFeats.filter(c => (!isHSM && optCols.includes(c)) ? cov(c) >= .8 :
     return c / E.length;
   };
   const predAll = row => ms.map(m => pred(m, row));
+   let t = note + `Route: ${isHSM ? 'Hot Rolling only' : 'Annealing / Galva'} | Grade: ${C.grade} | Regime ${reg} | dir. ${C.dir} | ${tr.length} tests | ${modName} model\n`;
+  t += `Features: ${f.join(', ')}\n`;
+  t += `Out-of-sample R² (coil-grouped CV): ` + ys.map((y,i) => `${y} ${r2[i].toFixed(2)} (±${sdv[i].toFixed(1)})`).join(' | ') + ` | Rp-Rm residual corr. ${corr.toFixed(2)}\n${'-'.repeat(60)}\n`;
 if (!isHSM && f.includes('T_recuit')) {
   const pLowT = predAll({...inp, T_recuit: 775})[1];
   const pHighT = predAll({...inp, T_recuit: 805})[1];
@@ -969,10 +1007,6 @@ if (!isHSM && f.includes('SPM')) {
     t += `⚠️ SPM OPERATOR-BIAS AUDIT: Model predicts lower Rm (${(pHighSPM - pLowSPM).toFixed(0)} MPa) at higher SPM (contrary to work-hardening physics). This indicates historical operator compensation (applying lower SPM on harder coils) rather than causality—keep SPM inside validated window.\n`;
   }
 }
-
-  let t = note + `Route: ${isHSM ? 'Hot Rolling only' : 'Annealing / Galva'} | Grade: ${C.grade} | Regime ${reg} | dir. ${C.dir} | ${tr.length} tests | ${modName} model\n`;
-  t += `Features: ${f.join(', ')}\n`;
-  t += `Out-of-sample R² (coil-grouped CV): ` + ys.map((y,i) => `${y} ${r2[i].toFixed(2)} (±${sdv[i].toFixed(1)})`).join(' | ') + ` | Rp-Rm residual corr. ${corr.toFixed(2)}\n${'-'.repeat(60)}\n`;
 
   if (isHSM) {
     const p = predAll(inp), po = pOk(p, inp);
