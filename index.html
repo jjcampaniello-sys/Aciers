@@ -399,10 +399,10 @@ function render() {
       return `<tr><td><b>${r}</b></td><td>${n}</td><td>${ok}</td><td>${sub.filter(d=>d.Statut===ST.DOUX).length}</td><td>${sub.filter(d=>d.Statut===ST.DUR).length}</td><td>${sub.filter(d=>d.Statut===ST.DUCT).length}</td><td>${sub.filter(d=>d.Statut===ST.MULT).length}</td><td><b>${(100*(n-ok)/n).toFixed(1)}%</b></td></tr>`;
     }).join('') + `</table>`;
 
- const cand = C.route === 'HSM'
-  ? ['CT', 'V_rot', 'TF7']
-  : ['T_recuit', 'V_galva', 'P_HJ', 'Theta_DP', 'SPM', 'T_cool', 'T_zinc', 'DeltaT_Zn', 'CT', 'V_rot', 'CR', 'TF7'];
-
+  const nc = (C.route === 'HSM'
+    ? ['CT','V_rot','Potentiel_HSM','Th','Nb_eff','C_eq','Pos','TF7','A']
+    : ['T_recuit','V_galva','P_HJ','Theta_DP','SPM','T_cool','T_zinc','DeltaT_Zn','CT','V_rot','Potentiel_HSM','CR','Th','Nb_eff','C_eq','Pos','TF7','A']
+  ).filter(k => data.some(d => !isNaN(d[k])));
   ['xSel','ySel'].forEach((id, idx) => { $(id).innerHTML = nc.map(k => `<option>${k}</option>`).join(''); $(id).selectedIndex = Math.min(idx, nc.length-1); });
 
   $('coilSel').innerHTML = `<option value="">-- Manual entry --</option>` + data.map((d,i) => `<option value="${i}">${esc(d.CoilID || 'Coil '+(i+1))} | Th=${d.Th} | ${d.Statut}</option>`).join('');
