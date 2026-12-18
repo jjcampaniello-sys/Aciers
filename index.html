@@ -392,10 +392,17 @@ function runAutomatedDiagnosis(rows, auditLines, regLabel = 'All') {
     }
 
     const hotCool = rows.filter(d => !isNaN(d.T_cool) && d.T_cool >= 485);
-    if (hotCool.length >= 2) {
-      const failHot = Math.round(hotCool.filter(d => d.Statut !== ST.OK).length / hotCool.length * 100);
-      if (failHot >= 50) diags.push({cls:'diag-warn', text:`<strong>WARNING — Post-Cooling Exit Temperature Excursion (≥ 485°C):</strong> ${failHot}% of coils exiting cooling ≥ 485°C (${hotCool.length} coils) fail due to high Rm or low elongation. Keep exit cooling temperature nominal (~473–478°C).`});
-    }
+if (hotCool.length >= 2) {
+  const failed = hotCool.filter(d => d.Statut !== ST.OK);
+  const failHot = Math.round(failed.length / hotCool.length * 100);
+  if (failHot >= 50) {
+    const causes = [...new Set(failed.map(d => d.Statut))].join(', ');
+    diags.push({
+      cls: 'diag-warn',
+      text: `<strong>WARNING — Post-Cooling Exit Temperature Excursion (≥ 485°C):</strong> ${failHot}% of coils exiting cooling ≥ 485°C (${hotCool.length} coils) fail (actual reject type: <b>${causes}</b>). Keep exit cooling temperature nominal (~473–478°C).`
+    });
+  }
+}
     const tail = rows.filter(d => !isNaN(d.Pos) && d.Pos >= 1500);
     if (tail.length >= 10) {
       const tailFail = Math.round(tail.filter(d => [ST.DUR, ST.DUCT, ST.MULT].includes(d.Statut)).length / tail.length * 100);
@@ -757,10 +764,10 @@ function updateScatter() {
   if (phjSplit) {
     const parentTxt = phjSplit.conds.map(c => `${c.f} ${c.op} ${c.thr.toFixed(2)}`).join(' & ');
     annotations.push({
-      x: 0.0, xref: 'paper', y: 1.13, yref: 'paper',
-      text: `<b>${parentTxt ? parentTxt + ' : ' : ''}</b> ■ P_HJ ≤ ${phjSplit.thr.toFixed(0)} (Low thermal load) &nbsp;|&nbsp; ▲ P_HJ > ${phjSplit.thr.toFixed(0)} (High thermal load) &nbsp;|&nbsp; ● Other`,
-      showarrow: false, xanchor: 'left', font: { size: 11.5, color: '#334155' }
-    });
+  x: 0.99, xref: 'paper', y: item.thr, text: item.label,
+  showarrow: false, xanchor: 'right', yanchor: 'bottom',
+  font: { size: 11, color: '#0f172a' }
+});
   }
 
   activeThrs.x.forEach(item => {
