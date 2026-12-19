@@ -192,7 +192,7 @@ const ST = {OK:'Compliant', DOUX:'Soft Reject', DUR:'Hard Reject', DUCT:'Ductili
 const CLASS_WEIGHTS = {[ST.OK]:1.0, [ST.DOUX]:2.0, [ST.DUR]:2.5, [ST.DUCT]:2.5, [ST.MULT]:3.0};
 const COLORS = {[ST.OK]:'#16a34a',[ST.DOUX]:'#2563eb',[ST.DUR]:'#dc2626',[ST.DUCT]:'#d97706',[ST.MULT]:'#7c3aed'};
 const REGS = ['Thin','Medium','Thick','All'];
-let wb = null, raw = [], all = [], data = [], C = {}, curReg = 'Medium', curLeaves = [], currentTree = null, selectedIdx = null;
+let wb = null, raw = [], all = [], data = [], C = {}, curReg = 'Medium', curLeaves = [], currentTree = null, selectedIdxs = [];
 
 function toggleRoute() {
   const isHSM = $('c_route').value === 'HSM';
@@ -246,7 +246,7 @@ function parseSheet() {
 function runAnalysis() {
  for (const f of FIELDS.filter(x => x.req)) if (!$('map_'+f.id).value) return alert('Required column: ' + f.label);
   try { const m = {}; FIELDS.forEach(f => m[f.id] = $('map_'+f.id).value); localStorage.setItem('hsla_mapping', JSON.stringify(m)); } catch(e) {}
-  selectedIdx = null;
+   selectedIdxs = [];
 C = {
 rp:+$('c_rp').value, rm:+$('c_rm').value, a:+$('c_a').value, lo:+$('c_lo').value, hi:+$('c_hi').value,
 dir:$('c_dir').value, leaf:Math.max(5,+$('c_leaf').value||15), depth:+$('c_depth').value||3,
@@ -293,14 +293,7 @@ if (!isNaN(it.T_recuit) && !isNaN(it.V_galva) && it.V_galva > 0) {
 if (!isNaN(it.T_cool) && !isNaN(it.T_zinc) && it.T_zinc > 0) {
   it.DeltaT_Zn = it.T_cool - it.T_zinc;
 }
-if ((C.grade === 'AHSS' || C.grade === 'HYBRID') && ![inp.C, inp.Mn].some(isNaN)) {
-  const ac1 = 723 - 10.7 * inp.Mn - 16.9 * (inp.Ni || 0) + 29.1 * (inp.Si || 0) + 16.9 * (inp.Cr || 0);
-  const ac3 = 910 - 203 * Math.sqrt(inp.C) + 44.7 * (inp.Si || 0) - 11 * inp.Mn + 31.5 * (inp.Mo || 0) - 15.2 * (inp.Ni || 0);
-  t += `ℹ️ Estimated critical temperatures (Andrews): Ac1 ≈ ${ac1.toFixed(0)} °C | Ac3 ≈ ${ac3.toFixed(0)} °C (intercritical window).\n`;
-  if (C.grade === 'HYBRID') {
-    t += `ℹ️ HYBRID (HSLA + Martensite/Bainite) envelope: Balance upstream Nb(C,N) precipitation (CT) with intercritical austenite fraction (Theta_DP) and post-cooling hold (T_cool / speed) to control bainite vs. fresh martensite ratio.\n`;
-  }
-}
+
 
 if (C.grade === 'HYBRID' && !isNaN(it.T_cool) && !isNaN(it.V_galva) && it.V_galva > 0) {
   it.Bainite_Idx = it.T_cool / Math.sqrt(it.V_galva);
@@ -470,8 +463,8 @@ function updateRegime() {
   const metFeats = ['P_HJ', 'Theta_DP', 'Bainite_Idx', 'DeltaT_Zn'];
   const incMet = $('c_cartMet') ? $('c_cartMet').checked : true;
   const cand = (C.route === 'HSM'
-    ? ['CT', 'V_rot', 'TF7']
-    : ['T_recuit', 'V_galva', 'P_HJ', 'Theta_DP', 'Bainite_Idx', 'SPM', 'T_cool', 'T_zinc', 'DeltaT_Zn', 'CT', 'V_rot', 'CR', 'TF7']
+    ? ['CT', 'V_rot', 'TF7', ...(C.single ? ['Th'] : [])]
+    : ['T_recuit', 'V_galva', 'P_HJ', 'Theta_DP', 'Bainite_Idx', 'SPM', 'T_cool', 'T_zinc', 'DeltaT_Zn', 'CT', 'V_rot', 'CR', 'TF7', ...(C.single ? ['Th'] : [])]
   ).filter(k => incMet || !metFeats.includes(k));
   if ($('c_cartPos') && $('c_cartPos').checked) cand.push('Pos');
 
@@ -607,7 +600,12 @@ function buildTree(rows, feats, depth, conds) {
   let best = {gain:0, pVal:1};
   if (depth < C.depth && !pure && n >= 2 * C.leaf) {
     const g0 = gini(rows);
+    const usedFeats = new Set(conds.map(c => c.split(' ')[0]));
+    const hasPHJ = usedFeats.has('P_HJ');
+    const hasTV = usedFeats.has('T_recuit') || usedFeats.has('V_galva');
     feats.forEach(f => {
+      if (hasPHJ && (f === 'T_recuit' || f === 'V_galva')) return;
+      if (hasTV && f === 'P_HJ') return;
       const vals = [...new Set(rows.map(r => r[f]).filter(v => !isNaN(v)))].sort((a,b) => a-b);
       for (let i = 0; i < vals.length - 1; i++) {
         const thr = (vals[i] + vals[i+1]) / 2;
@@ -633,7 +631,9 @@ function buildTree(rows, feats, depth, conds) {
   const pOK = (100*okRate).toFixed(0);
   const pDoux = (100*rows.filter(r=>r.Statut===ST.DOUX).length/n).toFixed(0);
   const pDur = (100*rows.filter(r=>r.Statut===ST.DUR).length/n).toFixed(0);
-  if (best.gain > 0.002 && best.pVal < 0.05) {
+   const totN = (curReg === 'All' ? data.length : data.filter(d => d.Regime === curReg).length) || n;
+  const minGain = totN < 120 ? 0.018 : 0.012;
+  if (best.gain > minGain && best.pVal < 0.05) {
     return {
       n, okRate, pOK, pDoux, pDur, feat: best.f, thr: best.thr, pVal: best.pVal,
       left: buildTree(best.L, feats, depth+1, [...conds, `${best.f} ≤ ${best.thr.toFixed(2)}`]),
@@ -737,21 +737,23 @@ function updateScatter() {
     });
   });
 
-  if (selectedIdx !== null && data[selectedIdx]) {
-    const sel = data[selectedIdx];
-    const inReg = curReg === 'All' || sel.Regime === curReg;
-    if (inReg && !isNaN(sel[xk]) && !isNaN(sel[yk])) {
+    if (selectedIdxs.length > 0) {
+    const validSels = selectedIdxs
+      .map((idx, rank) => ({ idx, rank: rank + 1, d: data[idx] }))
+      .filter(o => o.d && (curReg === 'All' || o.d.Regime === curReg) && !isNaN(o.d[xk]) && !isNaN(o.d[yk]));
+
+    if (validSels.length > 0) {
       traces.push({
-        x: [sel[xk]],
-        y: [sel[yk]],
-        customdata: [selectedIdx],
+        x: validSels.map(o => o.d[xk]),
+        y: validSels.map(o => o.d[yk]),
+        customdata: validSels.map(o => o.idx),
         mode: 'markers+text',
         type: 'scatter',
-        name: `Selected: ${sel.CoilID || 'Coil ' + (selectedIdx + 1)}`,
-        text: [sel.CoilID || 'Selected'],
+        name: `Selected (${validSels.length}/5)`,
+        text: validSels.map(o => `#${o.rank}${o.d.CoilID ? ' ' + o.d.CoilID : ''}`),
         textposition: 'top center',
-        textfont: { size: 11, color: '#0f172a', family: 'sans-serif' },
-        marker: { color: 'rgba(250, 204, 21, 0.35)', size: 18, line: { color: '#0f172a', width: 2.5 } },
+        textfont: { size: 11.5, color: '#0f172a', family: 'sans-serif', weight: 'bold' },
+        marker: { color: 'rgba(250, 204, 21, 0.45)', size: 20, line: { color: '#0f172a', width: 2.5 } },
         hoverinfo: 'skip'
       });
     }
@@ -764,10 +766,12 @@ function updateScatter() {
   if (phjSplit) {
     const parentTxt = phjSplit.conds.map(c => `${c.f} ${c.op} ${c.thr.toFixed(2)}`).join(' & ');
     annotations.push({
-  x: 0.99, xref: 'paper', y: item.thr, text: item.label,
-  showarrow: false, xanchor: 'right', yanchor: 'bottom',
-  font: { size: 11, color: '#0f172a' }
-});
+      x: 0.01, xref: 'paper', y: 0.99, yref: 'paper',
+      text: `■ / ▲ Split: P_HJ ≤ ${phjSplit.thr.toFixed(0)}${parentTxt ? ' (' + parentTxt + ')' : ''}`,
+      showarrow: false, xanchor: 'left', yanchor: 'top',
+      bgcolor: 'rgba(255, 255, 255, 0.85)',
+      font: { size: 11, color: '#0f172a' }
+    });
   }
 
   activeThrs.x.forEach(item => {
@@ -816,10 +820,17 @@ function updateScatter() {
       if (!ev || !ev.points || !ev.points.length) return;
       const idx = ev.points[0].customdata;
       if (idx === undefined || idx === null) return;
-      selectedIdx = (selectedIdx === idx) ? null : idx;
-      if (selectedIdx !== null) {
-        $('coilSel').value = String(selectedIdx);
-        fillFromCoil();
+           const pos = selectedIdxs.indexOf(idx);
+      if (pos !== -1) {
+        selectedIdxs.splice(pos, 1); // Déselectionne si déjà choisi
+      } else {
+        if (selectedIdxs.length >= 5) selectedIdxs.shift(); // Retire #1 si déjà 5 points
+        selectedIdxs.push(idx);
+      }
+      const lastIdx = selectedIdxs.length ? selectedIdxs[selectedIdxs.length - 1] : null;
+      if (lastIdx !== null) {
+        $('coilSel').value = String(lastIdx);
+        fillFromCoil(true);
       } else {
         $('coilSel').value = '';
       }
@@ -968,8 +979,10 @@ function simulate() {
     out.innerText = isHSM ? 'Please enter Th and CT.' : 'Please enter Th, %CR and CT.'; return;
   }
   inp.Nb_eff = ![inp.Nb,inp.N,inp.Ti].some(isNaN) ? inp.Nb - Math.max(0, 6.64*(inp.N - 0.292*inp.Ti)) : NaN;
-  inp.C_eq = ![inp.C,inp.Mn].some(isNaN)
-    ? (C.grade === 'AHSS' ? inp.C + (inp.Mn + (inp.Si||0))/6 + ((inp.Cr||0) + (inp.Mo||0))/5 + 5*(inp.B||0) : inp.C + inp.Mn/6)
+    inp.C_eq = ![inp.C,inp.Mn].some(isNaN)
+    ? ((C.grade === 'AHSS' || C.grade === 'HYBRID')
+        ? inp.C + (inp.Mn + (inp.Si||0))/6 + ((inp.Cr||0) + (inp.Mo||0))/5 + 5*(inp.B||0)
+        : inp.C + inp.Mn/6)
     : NaN;
   inp.Potentiel_HSM = !isNaN(inp.V_rot) && inp.CT > 400 ? inp.V_rot/(inp.CT-400) : NaN;
 inp.P_HJ = (!isNaN(inp.T_recuit) && !isNaN(inp.V_galva) && inp.V_galva > 0)
