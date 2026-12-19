@@ -479,36 +479,54 @@ function updateRegime() {
 
   const feats = cand.filter(k => rows.filter(d => !isNaN(d[k])).length >= 0.8 * rows.length);
   curLeaves = [];
-   const mode = $('targetMode') ? $('targetMode').value : 'status';
-  const validSub = mode === 'status' ? sub : sub.filter(r => !isNaN(r[mode]));
-  const tree = buildTree(validSub, cand, 0, [], mode);
+  const mode = $('targetMode') ? $('targetMode').value : 'status';
+  const validRows = mode === 'status' ? rows : rows.filter(r => !isNaN(r[mode]));
+  const tree = buildTree(validRows, feats, 0, [], mode);
   currentTree = tree;
-  const tot = rows.length || 1;
+  const tot = validRows.length || 1;
   const banner = $('bestPathBanner');
-
   if (tree) {
     markBestPath(tree);
     $('treeView').style.display = 'block';
-    $('treeView').innerHTML = renderTreeHTML(tree, tot, '', true, '', true,'',rows);
-    const bestLeaf = [...curLeaves].sort((a,b) => (b.okRate - a.okRate) || (b.n - a.n))[0];
+    $('treeView').innerHTML = renderTreeHTML(tree, tot, '', true, '', true, '', validRows);
+    const sortFn = mode === 'status'
+      ? (a, b) => (b.okRate - a.okRate) || (b.n - a.n)
+      : (mode === 'Rm' ? (a, b) => (a.meanVal - b.meanVal) || (b.n - a.n) : (a, b) => (b.meanVal - a.meanVal) || (b.n - a.n));
+    const bestLeaf = [...curLeaves].sort(sortFn)[0];
     if (bestLeaf) {
       banner.classList.remove('hidden');
-      banner.innerHTML = `<strong>Best Compliance Route (${bestLeaf.pOK}% Compliant | ${bestLeaf.n}/${tot} coils):</strong> ${esc(bestLeaf.rule || 'All coils (no split)')}`;
+      const unit = mode === 'A' ? '%' : 'MPa';
+      const headInfo = mode === 'status'
+        ? `Best Compliance Route (${bestLeaf.pOK}% Compliant | ${bestLeaf.n}/${tot} coils)`
+        : `Best ${mode} Route (${bestLeaf.meanVal.toFixed(1)} ± ${bestLeaf.stdVal.toFixed(1)} ${unit} | OK: ${bestLeaf.pOK}% | ${bestLeaf.n}/${tot} coils)`;
+      banner.innerHTML = `<strong>${headInfo}:</strong> ${esc(bestLeaf.rule || 'All coils (no split)')}`;
     } else {
       banner.classList.add('hidden');
     }
+
   } else {
     $('treeView').style.display = 'none';
     banner.classList.add('hidden');
   }
 
-  const bestRule = curLeaves.length ? [...curLeaves].sort((a,b) => (b.okRate - a.okRate) || (b.n - a.n))[0].rule : null;
-  $('rulesTable').innerHTML = curLeaves.length ? `<table><tr><th>CART Rule</th><th>Coils</th><th>%</th><th>Main Status</th><th>% Compliant</th><th>% Soft</th><th>% Hard</th></tr>` +
-    curLeaves.sort((a,b) => (b.okRate - a.okRate) || (b.n - a.n)).map(l => {
-      const isBest = l.rule === bestRule;
-      return `<tr class="${isBest ? 'best-row' : ''}"><td>${esc(l.rule || 'All')}</td><td>${l.n}</td><td>${(100*l.n/tot).toFixed(1)}%</td><td><b>${l.top}</b></td><td>${l.pOK}%</td><td>${l.pDoux}%</td><td>${l.pDur}%</td></tr>`;
-    }).join('') + `</table>` : '<p>Insufficient data for CART.</p>';
+  const sortFn = mode === 'status'
+    ? (a, b) => (b.okRate - a.okRate) || (b.n - a.n)
+    : (mode === 'Rm' ? (a, b) => (a.meanVal - b.meanVal) || (b.n - a.n) : (a, b) => (b.meanVal - a.meanVal) || (b.n - a.n));
+  const sortedLeaves = [...curLeaves].sort(sortFn);
+  const bestRule = sortedLeaves.length ? sortedLeaves[0].rule : null;
+  const isCont = mode !== 'status';
+  const unit = mode === 'A' ? '%' : 'MPa';
+
+  $('rulesTable').innerHTML = sortedLeaves.length
+    ? `<table><tr><th>CART Rule</th><th>Coils</th><th>%</th>${isCont ? `<th>${mode} (Mean ± SD)</th>` : ''}<th>Main Status</th><th>% Compliant</th><th>% Soft</th><th>% Hard</th></tr>` +
+      sortedLeaves.map(l => {
+        const isBest = l.rule === bestRule;
+        const meanCell = isCont ? `<td><b>${l.meanVal.toFixed(1)} ± ${l.stdVal.toFixed(1)} ${unit}</b></td>` : '';
+        return `<tr class="${isBest ? 'best-row' : ''}"><td>${esc(l.rule || 'All')}</td><td>${l.n}</td><td>${(100*l.n/tot).toFixed(1)}%</td>${meanCell}<td><b>${l.top}</b></td><td>${l.pOK}%</td><td>${l.pDoux}%</td><td>${l.pDur}%</td></tr>`;
+      }).join('') + `</table>`
+    : '<p>Insufficient data for CART.</p>';
   updateScatter();
+
 }
 
 function gini(rows) {
@@ -607,11 +625,29 @@ function simplifyRule(conds) {
 
 function buildTree(rows, feats, depth, conds, mode = 'status') {
   const n = rows.length;
-  const okN = rows.filter(r => r.Status === 'Compliant').length;
-  const okRate = n ? okN / n : 0;
+  if (!n) return null;
+  const okN = rows.filter(r => r.Statut === ST.OK).length;
+  const douxN = rows.filter(r => r.Statut === ST.DOUX).length;
+  const durN = rows.filter(r => r.Statut === ST.DUR).length;
+  const okRate = okN / n;
+  const pOK = Math.round(okRate * 100);
+  const pDoux = Math.round((douxN / n) * 100);
+  const pDur = Math.round((durN / n) * 100);
+
+  const counts = {};
+  Object.values(ST).forEach(s => { counts[s] = rows.filter(r => r.Statut === s).length; });
+  const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
+
   const vals = mode !== 'status' ? rows.map(r => r[mode]).filter(v => !isNaN(v)) : [];
   const meanVal = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : NaN;
   const stdVal = vals.length > 1 ? Math.sqrt(vals.reduce((a, b) => a + (b - meanVal) ** 2, 0) / (vals.length - 1)) : 0;
+
+  const makeLeaf = () => {
+    const rule = simplifyRule(conds);
+    const leafObj = { leaf: true, n, okN, okRate, pOK, pDoux, pDur, top, mode, meanVal, stdVal, conds, rule };
+    curLeaves.push(leafObj);
+    return leafObj;
+  };
 
   if (mode === 'status') {
     const pure = okN === 0 || okN === n;
@@ -634,7 +670,7 @@ function buildTree(rows, feats, depth, conds, mode = 'status') {
           if (L.length < C.leaf || R.length < C.leaf) continue;
           const gain = g0 - (L.length / n) * gini(L) - (R.length / n) * gini(R);
           if (gain > best.gain) {
-            best = { gain, feat: f, thr, left: L, right: R, pVal: mannWhitney(L.map(r => r.Status === 'Compliant' ? 1 : 0), R.map(r => r.Status === 'Compliant' ? 1 : 0)) };
+            best = { gain, feat: f, thr, left: L, right: R, pVal: splitPValue(L, R) };
           }
         }
       });
@@ -643,15 +679,15 @@ function buildTree(rows, feats, depth, conds, mode = 'status') {
     const minGain = totN < 120 ? 0.018 : 0.012;
     if (best.gain > minGain && best.pVal < 0.05) {
       return {
-        leaf: false, n, okN, okRate, mode, meanVal, stdVal, feat: best.feat, thr: best.thr, pVal: best.pVal, conds,
-        left: buildTree(best.left, feats, depth + 1, [...conds, `${best.feat} <= ${best.thr.toFixed(2)}`], mode),
+        leaf: false, n, okN, okRate, pOK, pDoux, pDur, top, mode, meanVal, stdVal, feat: best.feat, thr: best.thr, pVal: best.pVal, conds,
+        left: buildTree(best.left, feats, depth + 1, [...conds, `${best.feat} ≤ ${best.thr.toFixed(2)}`], mode),
         right: buildTree(best.right, feats, depth + 1, [...conds, `${best.feat} > ${best.thr.toFixed(2)}`], mode)
       };
     }
-    return { leaf: true, n, okN, okRate, mode, meanVal, stdVal, conds };
+    return makeLeaf();
   }
 
-  // --- MODE CONTINU (Rp, Rm, A) : Réduction de variance (MSE) ---
+  // --- MODE CONTINU (Rp, Rm, A) ---
   const mse = arr => {
     if (!arr.length) return 0;
     const m = arr.reduce((a, b) => a + b, 0) / arr.length;
@@ -678,34 +714,34 @@ function buildTree(rows, feats, depth, conds, mode = 'status') {
         const vR = mse(R.map(r => r[mode]));
         const relGain = (v0 - (L.length / n) * vL - (R.length / n) * vR) / v0;
         if (relGain > best.relGain) {
-          best = { relGain, feat: f, thr, left: L, right: R, pVal: mannWhitney(L.map(r => r[mode]), R.map(r => r[mode])) };
+          best = { relGain, feat: f, thr, left: L, right: R, pVal: mannWhitneyP(L.map(r => r[mode]), R.map(r => r[mode])) };
         }
       }
     });
   }
   if (best.relGain > 0.12 && best.pVal < 0.05) {
     return {
-      leaf: false, n, okN, okRate, mode, meanVal, stdVal, feat: best.feat, thr: best.thr, pVal: best.pVal, conds,
-      left: buildTree(best.left, feats, depth + 1, [...conds, `${best.feat} <= ${best.thr.toFixed(2)}`], mode),
+      leaf: false, n, okN, okRate, pOK, pDoux, pDur, top, mode, meanVal, stdVal, feat: best.feat, thr: best.thr, pVal: best.pVal, conds,
+      left: buildTree(best.left, feats, depth + 1, [...conds, `${best.feat} ≤ ${best.thr.toFixed(2)}`], mode),
       right: buildTree(best.right, feats, depth + 1, [...conds, `${best.feat} > ${best.thr.toFixed(2)}`], mode)
     };
   }
-  return { leaf: true, n, okN, okRate, mode, meanVal, stdVal, conds };
+  return makeLeaf();
 }
 
 
 function renderTreeHTML(node, tot, prefix = '', isLast = true, label = '', onBest = false, pStr = '', rows = []) {
   const conn = label ? (isLast ? '└── ' : '├── ') : '';
   const nextPref = label ? prefix + (isLast ? '    ' : '│   ') : '';
-    const unit = node.mode === 'A' ? '%' : 'MPa';
+  const unit = node.mode === 'A' ? '%' : 'MPa';
   const metricTxt = (!node.mode || node.mode === 'status')
-    ? `Compliant: ${(node.okRate * 100).toFixed(0)}%`
-    : `${node.mode}: ${node.meanVal.toFixed(1)} ± ${node.stdVal.toFixed(1)} ${unit} (OK: ${(node.okRate * 100).toFixed(0)}%)`;
+    ? `Compliant: ${node.pOK}%`
+    : `${node.mode}: ${node.meanVal.toFixed(1)} ± ${node.stdVal.toFixed(1)} ${unit} (OK: ${node.pOK}%)`;
   const style = onBest ? 'font-weight:700;color:#15803d;' : '';
   if (node.feat) {
     const childP = node.pVal !== undefined ? ` [MW p=${node.pVal < 0.001 ? '<0.001' : node.pVal.toFixed(3)}]` : '';
     const rawHead = label
-      ? `${prefix}${conn}${label} (n = ${node.n} | Compliant: ${node.pOK}%)${pStr}`
+      ? `${prefix}${conn}${label} (n = ${node.n} | ${metricTxt})${pStr}`
       : `Root (n = ${node.n} | ${metricTxt} | Soft: ${node.pDoux}% | Hard: ${node.pDur}%)`;
     const head = `<span style="${style}">${esc(rawHead)}</span>`;
     return [
@@ -716,7 +752,9 @@ function renderTreeHTML(node, tot, prefix = '', isLast = true, label = '', onBes
   }
   const pct = (100 * node.n / tot).toFixed(1);
   const badge = onBest ? ' [BEST ROUTE]' : '';
-  const leafInfo = `──► [${node.top}] n = ${node.n} (${pct}%) | OK: ${node.pOK}% | Soft: ${node.pDoux}% | Hard: ${node.pDur}%${pStr}${badge}`;
+  const leafInfo = (!node.mode || node.mode === 'status')
+    ? `──► [${node.top}] n = ${node.n} (${pct}%) | OK: ${node.pOK}% | Soft: ${node.pDoux}% | Hard: ${node.pDur}%${pStr}${badge}`
+    : `──► ${metricTxt} | n = ${node.n} (${pct}%) | Soft: ${node.pDoux}% | Hard: ${node.pDur}%${pStr}${badge}`;
   const rawLine = label ? `${prefix}${conn}${label}  ${leafInfo}` : `All Coils  ${leafInfo}`;
   return `<span style="${style}">${esc(rawLine)}</span>`;
 }
@@ -751,8 +789,36 @@ function updateScatter() {
     return d.P_HJ <= phjSplit.thr ? 'square' : 'triangle-up';
   };
 
+  const mode = $('targetMode') ? $('targetMode').value : 'status';
   const traces = [];
-  Object.values(ST).forEach(st => {
+  if (mode !== 'status') {
+    const valid = rows.filter(d => !isNaN(d[mode]));
+    traces.push({
+      x: valid.map(d => d[xk]),
+      y: valid.map(d => d[yk]),
+      customdata: valid.map(d => data.indexOf(d)),
+      mode: 'markers',
+      type: 'scatter',
+      name: mode,
+      marker: {
+        size: 10,
+        color: valid.map(d => d[mode]),
+        colorscale: 'Viridis',
+        showscale: true,
+        colorbar: { title: mode === 'A' ? 'A (%)' : `${mode} (MPa)`, thickness: 14 },
+        line: {
+          color: valid.map(d => d.Statut === ST.OK ? '#ffffff' : '#dc2626'),
+          width: valid.map(d => d.Statut === ST.OK ? 0.8 : 2.2)
+        }
+      },
+      text: valid.map(d => `${d.CoilID ? 'Coil ' + d.CoilID + '<br>' : ''}<b>${mode}: ${d[mode]} ${mode === 'A' ? '%' : 'MPa'}</b> (${d.Statut})<br>Rp ${d.Rp} | Rm ${d.Rm}${isNaN(d.A) ? '' : ' | A ' + d.A + '%'}<br>Th ${d.Th} | CT ${d.CT}${C.route === 'HSM' ? '' : ` | CR ${d.CR} | T ${d.T_recuit} | V ${d.V_galva}`}`)
+    });
+  } else {
+    Object.values(ST).forEach(st => {
+      // ... conservez votre code existant Object.values(ST).forEach(...) tel quel ici ...
+    });
+  }
+
     const p = rows.filter(d => d.Statut === st);
     // 1. Entrée de légende toujours en cercle uniforme
     traces.push({
