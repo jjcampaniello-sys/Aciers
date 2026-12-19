@@ -800,14 +800,14 @@ function updateScatter() {
       type: 'scatter',
       name: mode,
       marker: {
-        size: 10,
+        size: 11,
         color: valid.map(d => d[mode]),
         colorscale: 'Viridis',
         showscale: true,
         colorbar: { title: mode === 'A' ? 'A (%)' : `${mode} (MPa)`, thickness: 14 },
         line: {
           color: valid.map(d => d.Statut === ST.OK ? '#ffffff' : '#dc2626'),
-          width: valid.map(d => d.Statut === ST.OK ? 0.8 : 2.2)
+          width: valid.map(d => d.Statut === ST.OK ? 0.8 : 1.1)
         }
       },
       text: valid.map(d => `${d.CoilID ? 'Coil ' + d.CoilID + '<br>' : ''}<b>${mode}: ${d[mode]} ${mode === 'A' ? '%' : 'MPa'}</b> (${d.Statut})<br>Rp ${d.Rp} | Rm ${d.Rm}${isNaN(d.A) ? '' : ' | A ' + d.A + '%'}<br>Th ${d.Th} | CT ${d.CT}${C.route === 'HSM' ? '' : ` | CR ${d.CR} | T ${d.T_recuit} | V ${d.V_galva}`}`)
