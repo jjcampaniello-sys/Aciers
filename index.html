@@ -133,6 +133,15 @@
         </label>
       </div>
     </div>
+    <div>
+  <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">CART & Color Mode:</label>
+  <select id="targetMode" onchange="updateRegime()" style="padding:6px;border-radius:6px;border:1px solid #cbd5e1;">
+    <option value="status" selected>Status (OK / Reject - Défaut)</option>
+    <option value="Rp">Rp continu (MPa)</option>
+    <option value="Rm">Rm continu (MPa)</option>
+    <option value="A">Allongement A continu (%)</option>
+  </select>
+</div>
     <div id="scatterPlot" style="height:440px"></div>
           <h4 style="margin:14px 0 6px">CART Rules &amp; Best Compliance Path</h4>
     <div id="bestPathBanner" class="best-banner hidden"></div>
@@ -470,7 +479,9 @@ function updateRegime() {
 
   const feats = cand.filter(k => rows.filter(d => !isNaN(d[k])).length >= 0.8 * rows.length);
   curLeaves = [];
-  const tree = (rows.length >= C.leaf && feats.length) ? buildTree(rows, feats, 0, []) : null;
+   const mode = $('targetMode') ? $('targetMode').value : 'status';
+  const validSub = mode === 'status' ? sub : sub.filter(r => !isNaN(r[mode]));
+  const tree = buildTree(validSub, cand, 0, [], mode);
   currentTree = tree;
   const tot = rows.length || 1;
   const banner = $('bestPathBanner');
@@ -594,68 +605,108 @@ function simplifyRule(conds) {
   }).join(' AND ');
 }
 
-function buildTree(rows, feats, depth, conds) {
-  const n = rows.length, counts = Object.values(ST).map(st => [st, rows.filter(r => r.Statut === st).length]).sort((a,b) => b[1]-a[1]);
-  const pure = counts[0][1]/n >= 0.90;
-  let best = {gain:0, pVal:1};
-  if (depth < C.depth && !pure && n >= 2 * C.leaf) {
-    const g0 = gini(rows);
+function buildTree(rows, feats, depth, conds, mode = 'status') {
+  const n = rows.length;
+  const okN = rows.filter(r => r.Status === 'Compliant').length;
+  const okRate = n ? okN / n : 0;
+  const vals = mode !== 'status' ? rows.map(r => r[mode]).filter(v => !isNaN(v)) : [];
+  const meanVal = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : NaN;
+  const stdVal = vals.length > 1 ? Math.sqrt(vals.reduce((a, b) => a + (b - meanVal) ** 2, 0) / (vals.length - 1)) : 0;
+
+  if (mode === 'status') {
+    const pure = okN === 0 || okN === n;
+    let best = { gain: 0, feat: null, thr: null, left: null, right: null, pVal: 1 };
+    if (depth < C.depth && !pure && n >= 2 * C.leaf) {
+      const g0 = gini(rows);
+      const usedFeats = new Set(conds.map(c => c.split(' ')[0]));
+      const hasPHJ = usedFeats.has('P_HJ');
+      const hasTV = usedFeats.has('T_recuit') || usedFeats.has('V_galva');
+      feats.forEach(f => {
+        if (hasPHJ && (f === 'T_recuit' || f === 'V_galva')) return;
+        if (hasTV && f === 'P_HJ') return;
+        const pts = rows.filter(r => !isNaN(r[f])).sort((a, b) => a[f] - b[f]);
+        if (pts.length < 2 * C.leaf) return;
+        for (let i = C.leaf - 1; i < pts.length - C.leaf; i++) {
+          if (pts[i][f] === pts[i + 1][f]) continue;
+          const thr = 0.5 * (pts[i][f] + pts[i + 1][f]);
+          const L = rows.filter(r => !isNaN(r[f]) && r[f] <= thr);
+          const R = rows.filter(r => !isNaN(r[f]) && r[f] > thr);
+          if (L.length < C.leaf || R.length < C.leaf) continue;
+          const gain = g0 - (L.length / n) * gini(L) - (R.length / n) * gini(R);
+          if (gain > best.gain) {
+            best = { gain, feat: f, thr, left: L, right: R, pVal: mannWhitney(L.map(r => r.Status === 'Compliant' ? 1 : 0), R.map(r => r.Status === 'Compliant' ? 1 : 0)) };
+          }
+        }
+      });
+    }
+    const totN = (curReg === 'All' ? data.length : data.filter(d => d.Regime === curReg).length) || n;
+    const minGain = totN < 120 ? 0.018 : 0.012;
+    if (best.gain > minGain && best.pVal < 0.05) {
+      return {
+        leaf: false, n, okN, okRate, mode, meanVal, stdVal, feat: best.feat, thr: best.thr, pVal: best.pVal, conds,
+        left: buildTree(best.left, feats, depth + 1, [...conds, `${best.feat} <= ${best.thr.toFixed(2)}`], mode),
+        right: buildTree(best.right, feats, depth + 1, [...conds, `${best.feat} > ${best.thr.toFixed(2)}`], mode)
+      };
+    }
+    return { leaf: true, n, okN, okRate, mode, meanVal, stdVal, conds };
+  }
+
+  // --- MODE CONTINU (Rp, Rm, A) : Réduction de variance (MSE) ---
+  const mse = arr => {
+    if (!arr.length) return 0;
+    const m = arr.reduce((a, b) => a + b, 0) / arr.length;
+    return arr.reduce((a, b) => a + (b - m) ** 2, 0) / arr.length;
+  };
+  let best = { relGain: 0, feat: null, thr: null, left: null, right: null, pVal: 1 };
+  const v0 = mse(vals);
+  if (depth < C.depth && v0 > 1e-6 && n >= 2 * C.leaf) {
     const usedFeats = new Set(conds.map(c => c.split(' ')[0]));
     const hasPHJ = usedFeats.has('P_HJ');
     const hasTV = usedFeats.has('T_recuit') || usedFeats.has('V_galva');
     feats.forEach(f => {
       if (hasPHJ && (f === 'T_recuit' || f === 'V_galva')) return;
       if (hasTV && f === 'P_HJ') return;
-      const vals = [...new Set(rows.map(r => r[f]).filter(v => !isNaN(v)))].sort((a,b) => a-b);
-      for (let i = 0; i < vals.length - 1; i++) {
-        const thr = (vals[i] + vals[i+1]) / 2;
-        const L = rows.filter(r => r[f] <= thr), R = rows.filter(r => r[f] > thr);
+      const pts = rows.filter(r => !isNaN(r[f])).sort((a, b) => a[f] - b[f]);
+      if (pts.length < 2 * C.leaf) return;
+      for (let i = C.leaf - 1; i < pts.length - C.leaf; i++) {
+        if (pts[i][f] === pts[i + 1][f]) continue;
+        const thr = 0.5 * (pts[i][f] + pts[i + 1][f]);
+        const L = rows.filter(r => !isNaN(r[f]) && r[f] <= thr);
+        const R = rows.filter(r => !isNaN(r[f]) && r[f] > thr);
         if (L.length < C.leaf || R.length < C.leaf) continue;
-        // Garde-fou physique : rejeter tout biais opérateur où augmenter SPM augmente les rebuts doux
-        if (f === 'SPM') {
-  const softL = L.filter(r => r.Statut === ST.DOUX).length / L.length;
-  const softR = R.filter(r => r.Statut === ST.DOUX).length / R.length;
-  const hardL = L.filter(r => r.Statut === ST.DUR).length / L.length;
-  const hardR = R.filter(r => r.Statut === ST.DUR).length / R.length;
-  if (softR > softL + 0.05 || hardL > hardR + 0.05) continue;
-}
-        const gain = g0 - (L.length/n)*gini(L) - (R.length/n)*gini(R);
-        if (gain > best.gain) {
-          const pVal = splitPValue(L, R);
-          if (pVal < 0.05) best = {gain, pVal, f, thr, L, R};
+        const vL = mse(L.map(r => r[mode]));
+        const vR = mse(R.map(r => r[mode]));
+        const relGain = (v0 - (L.length / n) * vL - (R.length / n) * vR) / v0;
+        if (relGain > best.relGain) {
+          best = { relGain, feat: f, thr, left: L, right: R, pVal: mannWhitney(L.map(r => r[mode]), R.map(r => r[mode])) };
         }
       }
     });
   }
-  const okRate = rows.filter(r=>r.Statut===ST.OK).length / n;
-  const pOK = (100*okRate).toFixed(0);
-  const pDoux = (100*rows.filter(r=>r.Statut===ST.DOUX).length/n).toFixed(0);
-  const pDur = (100*rows.filter(r=>r.Statut===ST.DUR).length/n).toFixed(0);
-   const totN = (curReg === 'All' ? data.length : data.filter(d => d.Regime === curReg).length) || n;
-  const minGain = totN < 120 ? 0.018 : 0.012;
-  if (best.gain > minGain && best.pVal < 0.05) {
+  if (best.relGain > 0.12 && best.pVal < 0.05) {
     return {
-      n, okRate, pOK, pDoux, pDur, feat: best.f, thr: best.thr, pVal: best.pVal,
-      left: buildTree(best.L, feats, depth+1, [...conds, `${best.f} ≤ ${best.thr.toFixed(2)}`]),
-      right: buildTree(best.R, feats, depth+1, [...conds, `${best.f} > ${best.thr.toFixed(2)}`])
+      leaf: false, n, okN, okRate, mode, meanVal, stdVal, feat: best.feat, thr: best.thr, pVal: best.pVal, conds,
+      left: buildTree(best.left, feats, depth + 1, [...conds, `${best.feat} <= ${best.thr.toFixed(2)}`], mode),
+      right: buildTree(best.right, feats, depth + 1, [...conds, `${best.feat} > ${best.thr.toFixed(2)}`], mode)
     };
-  } else {
-    const leaf = {rule:simplifyRule(conds), n, okRate, top:counts[0][0], pOK, pDoux, pDur};
-    curLeaves.push(leaf);
-    return leaf;
   }
+  return { leaf: true, n, okN, okRate, mode, meanVal, stdVal, conds };
 }
 
 
 function renderTreeHTML(node, tot, prefix = '', isLast = true, label = '', onBest = false, pStr = '', rows = []) {
   const conn = label ? (isLast ? '└── ' : '├── ') : '';
   const nextPref = label ? prefix + (isLast ? '    ' : '│   ') : '';
+    const unit = node.mode === 'A' ? '%' : 'MPa';
+  const metricTxt = (!node.mode || node.mode === 'status')
+    ? `Compliant: ${(node.okRate * 100).toFixed(0)}%`
+    : `${node.mode}: ${node.meanVal.toFixed(1)} ± ${node.stdVal.toFixed(1)} ${unit} (OK: ${(node.okRate * 100).toFixed(0)}%)`;
   const style = onBest ? 'font-weight:700;color:#15803d;' : '';
   if (node.feat) {
     const childP = node.pVal !== undefined ? ` [MW p=${node.pVal < 0.001 ? '<0.001' : node.pVal.toFixed(3)}]` : '';
     const rawHead = label
       ? `${prefix}${conn}${label} (n = ${node.n} | Compliant: ${node.pOK}%)${pStr}`
-      : `Root (n = ${node.n} | Compliant: ${node.pOK}% | Soft: ${node.pDoux}% | Hard: ${node.pDur}%)`;
+      : `Root (n = ${node.n} | ${metricTxt} | Soft: ${node.pDoux}% | Hard: ${node.pDur}%)`;
     const head = `<span style="${style}">${esc(rawHead)}</span>`;
     return [
       head,
