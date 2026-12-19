@@ -797,6 +797,16 @@ function updateScatter() {
   const traces = [];
   if (mode !== 'status') {
     const valid = rows.filter(d => !isNaN(d[mode]));
+    const vals = valid.map(d => d[mode]);
+    const vMin = vals.length ? Math.min(...vals) : 0;
+    const vMax = vals.length ? Math.max(...vals) : 1;
+    const target = mode === 'Rp' ? C.rpMin : (mode === 'Rm' ? C.rmMin : C.aMin);
+    const tNorm = (!isNaN(target) && vMax > vMin)
+      ? Math.max(0.05, Math.min(0.85, (target - vMin) / (vMax - vMin)))
+      : 0.35;
+    const tLow = Math.max(0.01, tNorm - 0.02);
+    const tMid = Math.min(0.95, tNorm + (1 - tNorm) * 0.45);
+
     traces.push({
       x: valid.map(d => d[xk]),
       y: valid.map(d => d[yk]),
@@ -804,28 +814,27 @@ function updateScatter() {
       mode: 'markers',
       type: 'scatter',
       name: mode,
-          marker: {
+      marker: {
         size: 11,
-        color: valid.map(d => d[mode]),
-                 colorscale: [
-            [0.0, '#1e3a8a'],                                      // Bleu nuit (très bas, ~400 MPa)
-            [Math.max(0.01, tNorm - 0.02), '#0284c7'],             // Bleu franc juste sous la cible (< 460 MPa)
-            [tNorm, '#16a34a'],                                    // Vert franc pile à la cible (≥ 460 MPa)
-            [Math.min(0.95, tNorm + (1 - tNorm) * 0.45), '#f59e0b'], // Orange (valeurs moyennes-hautes)
-            [1.0, '#dc2626']                                       // Rouge vif (valeurs élevées)
-          ],
-
+        color: vals,
+        colorscale: [
+          [0.0, '#1e3a8a'],
+          [tLow, '#0284c7'],
+          [tNorm, '#16a34a'],
+          [tMid, '#f59e0b'],
+          [1.0, '#dc2626']
+        ],
         showscale: true,
         colorbar: { title: mode === 'A' ? 'A (%)' : `${mode} (MPa)`, thickness: 14 },
-
         line: {
-          color: valid.map(d => d.Statut === ST.OK ? '#ffffff' : '#dc2626'),
-          width: valid.map(d => d.Statut === ST.OK ? 0.8 : 1.1)
+          color: valid.map(d => d.Statut === ST.OK ? '#ffffff' : '#111827'),
+          width: valid.map(d => d.Statut === ST.OK ? 0.6 : 1.5)
         }
       },
       text: valid.map(d => `${d.CoilID ? 'Coil ' + d.CoilID + '<br>' : ''}<b>${mode}: ${d[mode]} ${mode === 'A' ? '%' : 'MPa'}</b> (${d.Statut})<br>Rp ${d.Rp} | Rm ${d.Rm}${isNaN(d.A) ? '' : ' | A ' + d.A + '%'}<br>Th ${d.Th} | CT ${d.CT}${C.route === 'HSM' ? '' : ` | CR ${d.CR} | T ${d.T_recuit} | V ${d.V_galva}`}`)
     });
-   } else {
+  } else {
+
     Object.values(ST).forEach(st => {
       const p = rows.filter(d => d.Statut === st);
 
