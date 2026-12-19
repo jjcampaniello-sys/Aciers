@@ -807,12 +807,14 @@ function updateScatter() {
           marker: {
         size: 11,
         color: valid.map(d => d[mode]),
-        colorscale: [
-          [0.0,  '#1d4ed8'], // Bleu soutenu pour les valeurs basses (< cible)
-          [0.35, '#16a34a'], // Vert franc autour de la cible (ex. ~460 MPa)
-          [0.65, '#f59e0b'], // Jaune-orange pour les valeurs moyennes-hautes
-          [1.0,  '#dc2626']  // Rouge vif pour les valeurs les plus élevées
-        ],
+                 colorscale: [
+            [0.0, '#1e3a8a'],                                      // Bleu nuit (très bas, ~400 MPa)
+            [Math.max(0.01, tNorm - 0.02), '#0284c7'],             // Bleu franc juste sous la cible (< 460 MPa)
+            [tNorm, '#16a34a'],                                    // Vert franc pile à la cible (≥ 460 MPa)
+            [Math.min(0.95, tNorm + (1 - tNorm) * 0.45), '#f59e0b'], // Orange (valeurs moyennes-hautes)
+            [1.0, '#dc2626']                                       // Rouge vif (valeurs élevées)
+          ],
+
         showscale: true,
         colorbar: { title: mode === 'A' ? 'A (%)' : `${mode} (MPa)`, thickness: 14 },
 
