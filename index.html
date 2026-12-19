@@ -737,13 +737,13 @@ function updateScatter() {
     });
   });
 
-   if (selectedIdxs.length > 0) {
+  if (selectedIdxs.length > 0) {
     const validSels = selectedIdxs
       .map((idx, rank) => ({ idx, rank: rank + 1, d: data[idx] }))
       .filter(o => o.d && (curReg === 'All' || o.d.Regime === curReg) && !isNaN(o.d[xk]) && !isNaN(o.d[yk]));
 
     if (validSels.length > 0) {
-      traces.unshift({ // unshift = dessiné EN DESSOUS des points pour ne pas bloquer les clics
+      traces.unshift({
         x: validSels.map(o => o.d[xk]),
         y: validSels.map(o => o.d[yk]),
         mode: 'markers+text',
@@ -751,8 +751,8 @@ function updateScatter() {
         name: `Selected (${validSels.length}/5)`,
         text: validSels.map(o => `#${o.rank}${o.d.CoilID ? ' ' + o.d.CoilID : ''}`),
         textposition: 'top center',
-        textfont: { size: 12, color: '#0f172a', family: 'sans-serif' },
-        marker: { color: 'rgba(250, 204, 21, 0.55)', size: 22, line: { color: '#0f172a', width: 2.5 } },
+        textfont: { size: 11.5, color: '#0f172a', family: 'sans-serif' },
+        marker: { symbol: 'circle-open', color: '#0f172a', size: 20, line: { width: 2.5 } },
         hoverinfo: 'none'
       });
     }
