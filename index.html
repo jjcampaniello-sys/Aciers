@@ -500,19 +500,18 @@ function updateRegime() {
         ? `Best Compliance Route (${bestLeaf.pOK}% Compliant | ${bestLeaf.n}/${tot} coils)`
         : `Best ${mode} Route (${bestLeaf.meanVal.toFixed(1)} ± ${bestLeaf.stdVal.toFixed(1)} ${unit} | OK: ${bestLeaf.pOK}% | ${bestLeaf.n}/${tot} coils)`;
       banner.innerHTML = `<strong>${headInfo}:</strong> ${esc(bestLeaf.rule || 'All coils (no split)')}`;
-    } else {
+     } else {
       banner.classList.add('hidden');
     }
-
   } else {
     $('treeView').style.display = 'none';
     banner.classList.add('hidden');
   }
-
-  const sortFn = mode === 'status'
+  const sortFn2 = mode === 'status'
     ? (a, b) => (b.okRate - a.okRate) || (b.n - a.n)
     : (mode === 'Rm' ? (a, b) => (a.meanVal - b.meanVal) || (b.n - a.n) : (a, b) => (b.meanVal - a.meanVal) || (b.n - a.n));
-  const sortedLeaves = [...curLeaves].sort(sortFn);
+  const sortedLeaves = [...curLeaves].sort(sortFn2);
+
   const bestRule = sortedLeaves.length ? sortedLeaves[0].rule : null;
   const isCont = mode !== 'status';
   const unit = mode === 'A' ? '%' : 'MPa';
@@ -813,13 +812,10 @@ function updateScatter() {
       },
       text: valid.map(d => `${d.CoilID ? 'Coil ' + d.CoilID + '<br>' : ''}<b>${mode}: ${d[mode]} ${mode === 'A' ? '%' : 'MPa'}</b> (${d.Statut})<br>Rp ${d.Rp} | Rm ${d.Rm}${isNaN(d.A) ? '' : ' | A ' + d.A + '%'}<br>Th ${d.Th} | CT ${d.CT}${C.route === 'HSM' ? '' : ` | CR ${d.CR} | T ${d.T_recuit} | V ${d.V_galva}`}`)
     });
-  } else {
+   } else {
     Object.values(ST).forEach(st => {
-      // ... conservez votre code existant Object.values(ST).forEach(...) tel quel ici ...
-    });
-  }
+      const p = rows.filter(d => d.Statut === st);
 
-    const p = rows.filter(d => d.Statut === st);
     // 1. Entrée de légende toujours en cercle uniforme
     traces.push({
       x: [null], y: [null],
@@ -853,7 +849,7 @@ function updateScatter() {
       })
     });
   });
-
+  }
   if (selectedIdxs.length > 0) {
     const validSels = selectedIdxs
       .map((idx, rank) => ({ idx, rank: rank + 1, d: data[idx] }))
