@@ -804,12 +804,18 @@ function updateScatter() {
       mode: 'markers',
       type: 'scatter',
       name: mode,
-      marker: {
+          marker: {
         size: 11,
         color: valid.map(d => d[mode]),
-        colorscale: 'Viridis',
+        colorscale: [
+          [0.0,  '#1d4ed8'], // Bleu soutenu pour les valeurs basses (< cible)
+          [0.35, '#16a34a'], // Vert franc autour de la cible (ex. ~460 MPa)
+          [0.65, '#f59e0b'], // Jaune-orange pour les valeurs moyennes-hautes
+          [1.0,  '#dc2626']  // Rouge vif pour les valeurs les plus élevées
+        ],
         showscale: true,
         colorbar: { title: mode === 'A' ? 'A (%)' : `${mode} (MPa)`, thickness: 14 },
+
         line: {
           color: valid.map(d => d.Statut === ST.OK ? '#ffffff' : '#dc2626'),
           width: valid.map(d => d.Statut === ST.OK ? 0.8 : 1.1)
