@@ -471,9 +471,10 @@ function updateRegime() {
   runAutomatedDiagnosis(rows, window.lastAuditLines || [], curReg);
   const metFeats = ['P_HJ', 'Theta_DP', 'Bainite_Idx', 'DeltaT_Zn'];
   const incMet = $('c_cartMet') ? $('c_cartMet').checked : true;
+ const allowSpeed = curReg !== 'All'; // V_galva autorisé uniquement à régime d'épaisseur fixe
   const cand = (C.route === 'HSM'
     ? ['CT', 'V_rot', 'TF7', ...(C.single ? ['Th'] : [])]
-    : ['T_recuit', 'V_galva', 'P_HJ', 'Theta_DP', 'Bainite_Idx', 'SPM', 'T_cool', 'T_zinc', 'DeltaT_Zn', 'CT', 'V_rot', 'CR', 'TF7', ...(C.single ? ['Th'] : [])]
+    : ['T_recuit', ...(allowSpeed ? ['V_galva'] : []), 'P_HJ', 'Theta_DP', 'Bainite_Idx', 'SPM', 'T_cool', 'T_zinc', 'DeltaT_Zn', 'CT', 'V_rot', 'CR', 'TF7', ...(C.single ? ['Th'] : [])]
   ).filter(k => incMet || !metFeats.includes(k));
   if ($('c_cartPos') && $('c_cartPos').checked) cand.push('Pos');
 
@@ -481,7 +482,11 @@ function updateRegime() {
   curLeaves = [];
   const mode = $('targetMode') ? $('targetMode').value : 'status';
   const validRows = mode === 'status' ? rows : rows.filter(r => !isNaN(r[mode]));
-  const tree = buildTree(validRows, feats, 0, [], mode);
+  const effLeaf = validRows.length < 2 * C.leaf
+    ? Math.max(5, Math.floor(validRows.length * 0.25))
+    : C.leaf;
+  const tree = buildTree(validRows, feats, 0, [], mode, effLeaf);
+
   currentTree = tree;
   const tot = validRows.length || 1;
   const banner = $('bestPathBanner');
@@ -622,7 +627,7 @@ function simplifyRule(conds) {
   }).join(' AND ');
 }
 
-function buildTree(rows, feats, depth, conds, mode = 'status') {
+function buildTree(rows, feats, depth, conds, mode = 'status', minLeaf = C.leaf) {
   const n = rows.length;
   if (!n) return null;
   const okN = rows.filter(r => r.Statut === ST.OK).length;
@@ -651,7 +656,7 @@ function buildTree(rows, feats, depth, conds, mode = 'status') {
   if (mode === 'status') {
     const pure = okN === 0 || okN === n;
     let best = { gain: 0, feat: null, thr: null, left: null, right: null, pVal: 1 };
-    if (depth < C.depth && !pure && n >= 2 * C.leaf) {
+    if (depth < C.depth && !pure && n >= 2 * minLeaf) {
       const g0 = gini(rows);
       const usedFeats = new Set(conds.map(c => c.split(' ')[0]));
       const hasPHJ = usedFeats.has('P_HJ');
@@ -660,13 +665,13 @@ function buildTree(rows, feats, depth, conds, mode = 'status') {
         if (hasPHJ && (f === 'T_recuit' || f === 'V_galva')) return;
         if (hasTV && f === 'P_HJ') return;
         const pts = rows.filter(r => !isNaN(r[f])).sort((a, b) => a[f] - b[f]);
-        if (pts.length < 2 * C.leaf) return;
-        for (let i = C.leaf - 1; i < pts.length - C.leaf; i++) {
+        if (pts.length < 2 * minLeaf) return;
+        for (let i = minLeaf - 1; i < pts.length - minLeaf; i++) {
           if (pts[i][f] === pts[i + 1][f]) continue;
           const thr = 0.5 * (pts[i][f] + pts[i + 1][f]);
           const L = rows.filter(r => !isNaN(r[f]) && r[f] <= thr);
           const R = rows.filter(r => !isNaN(r[f]) && r[f] > thr);
-          if (L.length < C.leaf || R.length < C.leaf) continue;
+          if (L.length < minLeaf || R.length < minLeaf) continue;
           const gain = g0 - (L.length / n) * gini(L) - (R.length / n) * gini(R);
           if (gain > best.gain) {
             best = { gain, feat: f, thr, left: L, right: R, pVal: splitPValue(L, R) };
@@ -679,8 +684,8 @@ function buildTree(rows, feats, depth, conds, mode = 'status') {
     if (best.gain > minGain && best.pVal < 0.05) {
       return {
         leaf: false, n, okN, okRate, pOK, pDoux, pDur, top, mode, meanVal, stdVal, feat: best.feat, thr: best.thr, pVal: best.pVal, conds,
-        left: buildTree(best.left, feats, depth + 1, [...conds, `${best.feat} ≤ ${best.thr.toFixed(2)}`], mode),
-        right: buildTree(best.right, feats, depth + 1, [...conds, `${best.feat} > ${best.thr.toFixed(2)}`], mode)
+        left: buildTree(best.left, feats, depth + 1, [...conds, `${best.feat} ≤ ${best.thr.toFixed(2)}`], mode, minLeaf),
+        right: buildTree(best.right, feats, depth + 1, [...conds, `${best.feat} > ${best.thr.toFixed(2)}`], mode, minLeaf)
       };
     }
     return makeLeaf();
@@ -694,7 +699,7 @@ function buildTree(rows, feats, depth, conds, mode = 'status') {
   };
   let best = { relGain: 0, feat: null, thr: null, left: null, right: null, pVal: 1 };
   const v0 = mse(vals);
-  if (depth < C.depth && v0 > 1e-6 && n >= 2 * C.leaf) {
+  if (depth < C.depth && v0 > 1e-6 && n >= 2 * minLeaf) {
     const usedFeats = new Set(conds.map(c => c.split(' ')[0]));
     const hasPHJ = usedFeats.has('P_HJ');
     const hasTV = usedFeats.has('T_recuit') || usedFeats.has('V_galva');
@@ -702,13 +707,13 @@ function buildTree(rows, feats, depth, conds, mode = 'status') {
       if (hasPHJ && (f === 'T_recuit' || f === 'V_galva')) return;
       if (hasTV && f === 'P_HJ') return;
       const pts = rows.filter(r => !isNaN(r[f])).sort((a, b) => a[f] - b[f]);
-      if (pts.length < 2 * C.leaf) return;
-      for (let i = C.leaf - 1; i < pts.length - C.leaf; i++) {
+      if (pts.length < 2 * minLeaf) return;
+      for (let i = minLeaf - 1; i < pts.length - minLeaf; i++) {
         if (pts[i][f] === pts[i + 1][f]) continue;
         const thr = 0.5 * (pts[i][f] + pts[i + 1][f]);
         const L = rows.filter(r => !isNaN(r[f]) && r[f] <= thr);
         const R = rows.filter(r => !isNaN(r[f]) && r[f] > thr);
-        if (L.length < C.leaf || R.length < C.leaf) continue;
+        if (L.length < minLeaf || R.length < minLeaf) continue;
         const vL = mse(L.map(r => r[mode]));
         const vR = mse(R.map(r => r[mode]));
         const relGain = (v0 - (L.length / n) * vL - (R.length / n) * vR) / v0;
@@ -721,8 +726,8 @@ function buildTree(rows, feats, depth, conds, mode = 'status') {
   if (best.relGain > 0.12 && best.pVal < 0.05) {
     return {
       leaf: false, n, okN, okRate, pOK, pDoux, pDur, top, mode, meanVal, stdVal, feat: best.feat, thr: best.thr, pVal: best.pVal, conds,
-      left: buildTree(best.left, feats, depth + 1, [...conds, `${best.feat} ≤ ${best.thr.toFixed(2)}`], mode),
-      right: buildTree(best.right, feats, depth + 1, [...conds, `${best.feat} > ${best.thr.toFixed(2)}`], mode)
+      left: buildTree(best.left, feats, depth + 1, [...conds, `${best.feat} ≤ ${best.thr.toFixed(2)}`], mode, minLeaf),
+      right: buildTree(best.right, feats, depth + 1, [...conds, `${best.feat} > ${best.thr.toFixed(2)}`], mode, minLeaf)
     };
   }
   return makeLeaf();
