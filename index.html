@@ -723,7 +723,7 @@ function buildTree(rows, feats, depth, conds, mode = 'status', minLeaf = C.leaf)
       }
     });
   }
-  if (best.relGain > 0.12 && best.pVal < 0.05) {
+  if (best.relGain > 0.08 && best.pVal < 0.05) {
     return {
       leaf: false, n, okN, okRate, pOK, pDoux, pDur, top, mode, meanVal, stdVal, feat: best.feat, thr: best.thr, pVal: best.pVal, conds,
       left: buildTree(best.left, feats, depth + 1, [...conds, `${best.feat} ≤ ${best.thr.toFixed(2)}`], mode, minLeaf),
