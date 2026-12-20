@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Metallurgical Analysis & Process Window</title>
+<title>Metallurgical Analysis &amp; Process Window</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <style>
@@ -110,13 +110,13 @@
     <div id="regimeTable"></div>
   </div>
   <div class="card" style="border-left:5px solid #2563eb">
-    <h3>2b. Automated Metallurgical Diagnosis &amp; Data Audit</h3>
+    <h3>4. Automated Metallurgical Diagnosis &amp; Data Audit</h3>
     <div id="diagList"></div>
     <div id="auditLogBox" class="audit-log"></div>
   </div>
 
   <div class="card">
-    <h3>4. CART Tree &amp; Operating Window</h3>
+    <h3>5. CART Tree &amp; Operating Window</h3>
     <div class="tabs" id="regimeTabs"></div>
     <div class="grid" style="margin-bottom:10px">
       <div><label>X Axis:</label><select id="xSel" onchange="updateScatter()"></select></div>
@@ -133,10 +133,10 @@
     <div>
       <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">CART &amp; Color Mode:</label>
       <select id="targetMode" onchange="updateRegime()" style="padding:6px;border-radius:6px;border:1px solid #cbd5e1;">
-        <option value="status" selected>Status (OK / Reject - Défaut)</option>
-        <option value="Rp">Rp continu (MPa)</option>
-        <option value="Rm">Rm continu (MPa)</option>
-        <option value="A">Allongement A continu (%)</option>
+        <option value="status" selected>Status (Compliant / Reject)</option>
+        <option value="Rp">Rp continuous (MPa)</option>
+        <option value="Rm">Rm continuous (MPa)</option>
+        <option value="A">Elongation A continuous (%)</option>
       </select>
     </div>
     <div id="scatterPlot" style="height:440px"></div>
@@ -147,7 +147,7 @@
   </div>
 
   <div class="card" style="border-left:5px solid #16a34a">
-    <h3 id="simTitle">5. Simulator: Optimal Annealing Setpoint</h3>
+    <h3 id="simTitle">6. Simulator: Optimal Annealing Setpoint</h3>
     <p style="font-size:13.5px;color:#475569">Model calibrated on the entered coil's thickness regime with the selected test direction.</p>
     <label><strong>Load a coil from file:</strong></label>
     <select id="coilSel" onchange="fillFromCoil()" style="max-width:300px"><option value="">-- Manual entry --</option></select>
@@ -197,6 +197,8 @@ const FIELDS = [
 const ST = {OK:'Compliant', DOUX:'Soft Reject', DUR:'Hard Reject', DUCT:'Ductility Reject', MULT:'Multiple Reject'};
 const CLASS_WEIGHTS = {[ST.OK]:1.0, [ST.DOUX]:2.0, [ST.DUR]:2.5, [ST.DUCT]:2.5, [ST.MULT]:3.0};
 const COLORS = {[ST.OK]:'#16a34a',[ST.DOUX]:'#2563eb',[ST.DUR]:'#dc2626',[ST.DUCT]:'#d97706',[ST.MULT]:'#7c3aed'};
+const CLS = Object.values(ST), CLS_IDX = Object.fromEntries(CLS.map((st, i) => [st, i]));
+const cw = r => CLASS_WEIGHTS[r.Statut] ?? 1;
 const REGS = ['Thin','Medium','Thick','All'];
 let wb = null, raw = [], all = [], data = [], C = {}, curReg = 'Medium', curLeaves = [], currentTree = null, selectedIdxs = [];
 
@@ -208,7 +210,7 @@ function toggleRoute() {
   });
   $('grp_CR').classList.toggle('hidden', isHSM);
   $('grp_V').classList.toggle('hidden', isHSM);
-  $('simTitle').innerText = isHSM ? '5. Simulator: Hot-Rolled Properties Prediction' : '5. Simulator: Optimal Annealing Setpoint';
+  $('simTitle').innerText = isHSM ? '6. Simulator: Hot-Rolled Properties Prediction' : '6. Simulator: Optimal Annealing Setpoint';
   $('simBtn').innerText = isHSM ? 'Predict Properties (Rp, Rm, A)' : 'Calculate Setpoint';
   $('grp_T').classList.toggle('hidden', isHSM);
   $('grp_SPM').classList.toggle('hidden', isHSM);
@@ -223,6 +225,14 @@ const regime = th => C.single ? 'All' : (th <= C.lo ? 'Thin' : th >= C.hi ? 'Thi
 const quant = (a, q) => { const s = [...a].sort((x,y) => x-y), i = (s.length-1)*q, l = Math.floor(i); return l === i ? s[l] : s[l] + (s[l+1]-s[l])*(i-l); };
 const soakHours = (speed, soakLen) => (!isNaN(soakLen) && soakLen > 0) ? soakLen / (60 * speed) : (60 / speed) / 60;
 const calcPHJ = (temp, speed, soakLen) => (temp + 273.15) * (20 + Math.log10(Math.max(1e-4, soakHours(speed, soakLen))));
+// Andrews critical temperatures (single source of truth). e = object with C, Mn, Si, Cr, Mo (wt%).
+const acTemps = e => {
+  const Si = e.Si || 0, Cr = e.Cr || 0, Mo = e.Mo || 0;
+  return {
+    ac1: 723 - 10.7 * e.Mn + 29.1 * Si + 16.9 * Cr,
+    ac3: 910 - 203 * Math.sqrt(Math.max(0, e.C)) + 44.7 * Si - 30 * e.Mn - 11 * Cr + 31.5 * Mo
+  };
+};
 
 $('fileInput').onchange = e => {
   const file = e.target.files[0]; if (!file) return;
@@ -260,6 +270,25 @@ function completenessScore(it) {
   return sc;
 }
 
+// Derived indices: computed AFTER the zero/missing cleaning of V_rot, T_cool, T_zinc.
+function deriveIdx(it) {
+  ['Nb_eff', 'C_eq', 'Potentiel_HSM', 'P_HJ', 'DeltaT_Zn', 'Bainite_Idx', 'Theta_DP'].forEach(k => { it[k] = NaN; });
+  if (![it.Nb, it.N, it.Ti].some(isNaN)) it.Nb_eff = it.Nb - Math.max(0, 6.64 * (it.N - 0.292 * it.Ti));
+  if (![it.C, it.Mn].some(isNaN)) {
+    it.C_eq = (C.grade === 'AHSS' || C.grade === 'HYBRID')
+      ? it.C + (it.Mn + (it.Si || 0)) / 6 + ((it.Cr || 0) + (it.Mo || 0)) / 5 + 5 * (it.B || 0)
+      : it.C + it.Mn / 6;
+  }
+  if (!isNaN(it.V_rot) && it.V_rot > 0 && it.CT > 400) it.Potentiel_HSM = it.V_rot / (it.CT - 400);
+  if (!isNaN(it.T_recuit) && !isNaN(it.V_galva) && it.V_galva > 0) it.P_HJ = calcPHJ(it.T_recuit, it.V_galva, C.soakLen);
+  if (!isNaN(it.T_cool) && !isNaN(it.T_zinc) && it.T_zinc > 0) it.DeltaT_Zn = it.T_cool - it.T_zinc;
+  if (C.grade === 'HYBRID' && !isNaN(it.T_cool) && !isNaN(it.V_galva) && it.V_galva > 0) it.Bainite_Idx = it.T_cool / Math.sqrt(it.V_galva);
+  if ((C.grade === 'AHSS' || C.grade === 'HYBRID') && ![it.C, it.Mn, it.T_recuit].some(isNaN)) {
+    const { ac1, ac3 } = acTemps(it);
+    if (ac3 > ac1 + 10) it.Theta_DP = (it.T_recuit - ac1) / (ac3 - ac1);
+  }
+}
+
 function runAnalysis() {
   for (const f of FIELDS.filter(x => x.req)) if (!$('map_'+f.id).value) return alert('Required column: ' + f.label);
   try { const m = {}; FIELDS.forEach(f => m[f.id] = $('map_'+f.id).value); localStorage.setItem('hsla_mapping', JSON.stringify(m)); } catch(e) {}
@@ -295,27 +324,6 @@ function runAnalysis() {
     const doux = it.Rp < C.rp, dur = it.Rm > C.rm, duct = !isNaN(it.A) && it.A <= C.a;
     const n = doux + dur + duct;
     it.Statut = n > 1 ? ST.MULT : doux ? ST.DOUX : dur ? ST.DUR : duct ? ST.DUCT : ST.OK;
-    if (![it.Nb,it.N,it.Ti].some(isNaN)) it.Nb_eff = it.Nb - Math.max(0, 6.64 * (it.N - 0.292 * it.Ti));
-    if (![it.C, it.Mn].some(isNaN)) {
-      it.C_eq = (C.grade === 'AHSS' || C.grade === 'HYBRID')
-        ? it.C + (it.Mn + (it.Si || 0)) / 6 + ((it.Cr || 0) + (it.Mo || 0)) / 5 + 5 * (it.B || 0)
-        : it.C + it.Mn / 6;
-    }
-    if (!isNaN(it.V_rot) && it.CT > 400) it.Potentiel_HSM = it.V_rot / (it.CT - 400);
-    if (!isNaN(it.T_recuit) && !isNaN(it.V_galva) && it.V_galva > 0) {
-      it.P_HJ = calcPHJ(it.T_recuit, it.V_galva, C.soakLen);
-    }
-    if (!isNaN(it.T_cool) && !isNaN(it.T_zinc) && it.T_zinc > 0) {
-      it.DeltaT_Zn = it.T_cool - it.T_zinc;
-    }
-    if (C.grade === 'HYBRID' && !isNaN(it.T_cool) && !isNaN(it.V_galva) && it.V_galva > 0) {
-      it.Bainite_Idx = it.T_cool / Math.sqrt(it.V_galva);
-    }
-    if ((C.grade === 'AHSS' || C.grade === 'HYBRID') && ![it.C, it.Mn, it.T_recuit].some(isNaN)) {
-      const ac1 = 723 - 10.7 * it.Mn + 29.1 * (it.Si || 0) + 16.9 * (it.Cr || 0);
-      const ac3 = 910 - 203 * Math.sqrt(Math.max(0, it.C)) + 44.7 * (it.Si || 0) - 11 * it.Mn + 31.5 * (it.Mo || 0);
-      if (ac3 > ac1 + 10) it.Theta_DP = (it.T_recuit - ac1) / (ac3 - ac1);
-    }
     it.Regime = regime(it.Th);
 
     if (it.CoilID) {
@@ -338,6 +346,7 @@ function runAnalysis() {
   });
 
   all = Array.from(dedupMap.values());
+  all.forEach((d, i) => { d._i = i; });
   data = all;
   C.hasA = data.some(d => !isNaN(d.A));
   if (!data.length) return alert(`0 valid rows (skipped: ${skipReq} missing/NaN required fields, ${skipDir} direction != ${C.dir}).`);
@@ -361,12 +370,11 @@ function runAnalysis() {
       data.forEach(d => { d[s.id] = NaN; });
       auditLines.push(`⚠️ ${s.label}: excluded from modeling (${Math.round((1 - nonZero/data.length)*100)}% zero or missing values).`);
     } else {
+      data.forEach(d => { if (!(d[s.id] > 0)) d[s.id] = NaN; });
       auditLines.push(`✅ ${s.label}: active (${nonZero}/${data.length} valid coils).`);
     }
   });
-  data.forEach(it => {
-    it.Potentiel_HSM = (!isNaN(it.V_rot) && it.V_rot > 0 && it.CT > 400) ? it.V_rot / (it.CT - 400) : NaN;
-  });
+  data.forEach(deriveIdx);
   window.lastAuditLines = auditLines;
   render();
 }
@@ -432,7 +440,8 @@ function runAutomatedDiagnosis(rows, auditLines, regLabel = 'All') {
       if (tailFail > 40) diags.push({cls:'diag-warn', text:`<strong>WARNING — Mother Coil Tail-End Vulnerability (Pos ≥ ${tailThr.toFixed(0)} m):</strong> ${tailFail}% of tail-end tests fail on high Rm or low elongation. Avoid combining high annealing T° with slow line speeds on long coils.`});
     }
   }
-  if (!diags.length) diags.push({cls:'diag-ok', text:`<strong>No major operational lock detected:</strong> Process parameters show no severe threshold breakdown; examine CART rules and Simulator sensitivity below.`});
+  if (C.route !== 'GALVA') diags.push({cls:'diag-warn', text:`<strong>Diagnosis not available for the Hot Rolling only route:</strong> the checks rely on annealing, skin-pass and post-cooling data.`});
+  else if (!diags.length) diags.push({cls:'diag-ok', text:`<strong>No major operational lock detected:</strong> Process parameters show no severe threshold breakdown; examine CART rules and Simulator sensitivity below.`});
   const headerHTML = `<div style="font-size:12.5px;color:#475569;margin-bottom:8px;">Showing diagnosis for thickness regime: <b>${esc(regLabel)}</b> (${rows.length} coils)</div>`;
   $('diagList').innerHTML = headerHTML + diags.map(d => `<div class="diag-item ${d.cls}">${d.text}</div>`).join('');
   $('auditLogBox').innerText = auditLines.join('\n');
@@ -449,7 +458,7 @@ function render() {
   ].map(([k,v]) => `<div class="kpi"><span>${k}</span><b>${v}</b></div>`).join('');
 
   $('regimeTable').innerHTML = `<table><tr><th>Regime</th><th>Coils</th><th>Compliant</th><th>Soft</th><th>Hard</th><th>Ductility</th><th>Multiple</th><th>% Reject</th></tr>` +
-    REGS.map(r => {
+    (C.single ? ['All'] : REGS).map(r => {
       const sub = r === 'All' ? data : data.filter(d => d.Regime === r), n = sub.length;
       if (!n) return `<tr><td>${r}</td><td colspan="7">0 coils</td></tr>`;
       const ok = sub.filter(d => d.Statut === ST.OK).length;
@@ -471,13 +480,13 @@ function render() {
 
 function selectReg(r, btn) { curReg = r; document.querySelectorAll('.tab').forEach(b => b.classList.remove('active')); btn.classList.add('active'); updateRegime(); }
 
-function markBestPath(node) {
+function markBestPath(node, sortFn) {
   if (!node) return null;
-  if (!node.feat) { node.bestRate = node.okRate; node.bestN = node.n; return node; }
-  const L = markBestPath(node.left), R = markBestPath(node.right);
-  const takeL = (L.bestRate > R.bestRate + 1e-6) || (Math.abs(L.bestRate - R.bestRate) <= 1e-6 && L.bestN >= R.bestN);
-  const win = takeL ? L : R;
-  node.bestRate = win.bestRate; node.bestN = win.bestN; node.bestSide = takeL ? 'L' : 'R';
+  if (!node.feat) { node.bestLeaf = node; return node; }
+  const L = markBestPath(node.left, sortFn), R = markBestPath(node.right, sortFn);
+  const takeL = sortFn(L.bestLeaf, R.bestLeaf) <= 0;
+  node.bestSide = takeL ? 'L' : 'R';
+  node.bestLeaf = takeL ? L.bestLeaf : R.bestLeaf;
   return node;
 }
 
@@ -503,13 +512,13 @@ function updateRegime() {
   currentTree = tree;
   const tot = validRows.length || 1;
   const banner = $('bestPathBanner');
+  const sortFn = mode === 'status'
+    ? (a, b) => (b.okRate - a.okRate) || (b.n - a.n)
+    : (mode === 'Rm' ? (a, b) => (a.meanVal - b.meanVal) || (b.n - a.n) : (a, b) => (b.meanVal - a.meanVal) || (b.n - a.n));
   if (tree) {
-    markBestPath(tree);
+    markBestPath(tree, sortFn);
     $('treeView').style.display = 'block';
     $('treeView').innerHTML = renderTreeHTML(tree, tot, '', true, '', true, '', validRows);
-    const sortFn = mode === 'status'
-      ? (a, b) => (b.okRate - a.okRate) || (b.n - a.n)
-      : (mode === 'Rm' ? (a, b) => (a.meanVal - b.meanVal) || (b.n - a.n) : (a, b) => (b.meanVal - a.meanVal) || (b.n - a.n));
     const bestLeaf = [...curLeaves].sort(sortFn)[0];
     if (bestLeaf) {
       banner.classList.remove('hidden');
@@ -523,36 +532,22 @@ function updateRegime() {
     $('treeView').style.display = 'none';
     banner.classList.add('hidden');
   }
-  const sortFn2 = mode === 'status'
-    ? (a, b) => (b.okRate - a.okRate) || (b.n - a.n)
-    : (mode === 'Rm' ? (a, b) => (a.meanVal - b.meanVal) || (b.n - a.n) : (a, b) => (b.meanVal - a.meanVal) || (b.n - a.n));
-  const sortedLeaves = [...curLeaves].sort(sortFn2);
+  const sortedLeaves = [...curLeaves].sort(sortFn);
   const bestRule = sortedLeaves.length ? sortedLeaves[0].rule : null;
   const isCont = mode !== 'status';
   const unit = mode === 'A' ? '%' : 'MPa';
 
   $('rulesTable').innerHTML = sortedLeaves.length
-    ? `<table><tr><th>CART Rule</th><th>Coils</th><th>%</th>${isCont ? `<th>${mode} (Mean ± SD)</th>` : ''}<th>Main Status</th><th>% Compliant</th><th>% Soft</th><th>% Hard</th></tr>` +
+    ? `<table><tr><th>CART Rule</th><th>Coils</th><th>%</th>${isCont ? `<th>${mode} (Mean ± SD)</th>` : ''}<th>Main Status</th><th>% Compliant</th><th>% Soft</th><th>% Hard</th><th>% Ductility</th><th>% Multiple</th></tr>` +
       sortedLeaves.map(l => {
         const isBest = l.rule === bestRule;
         const meanCell = isCont ? `<td><b>${l.meanVal.toFixed(1)} ± ${l.stdVal.toFixed(1)} ${unit}</b></td>` : '';
-        return `<tr class="${isBest ? 'best-row' : ''}"><td>${esc(l.rule || 'All')}</td><td>${l.n}</td><td>${(100*l.n/tot).toFixed(1)}%</td>${meanCell}<td><b>${l.top}</b></td><td>${l.pOK}%</td><td>${l.pDoux}%</td><td>${l.pDur}%</td></tr>`;
+        return `<tr class="${isBest ? 'best-row' : ''}"><td>${esc(l.rule || 'All')}</td><td>${l.n}</td><td>${(100*l.n/tot).toFixed(1)}%</td>${meanCell}<td><b>${l.top}</b></td><td>${l.pOK}%</td><td>${l.pDoux}%</td><td>${l.pDur}%</td><td>${l.pDuct}%</td><td>${l.pMult}%</td></tr>`;
       }).join('') + `</table>`
     : '<p>Insufficient data for CART.</p>';
   updateScatter();
 }
 
-function gini(rows) {
-  const n = rows.length; if (!n) return 0;
-  let totalW = 0;
-  const wByClass = {};
-  Object.values(ST).forEach(st => { wByClass[st] = 0; });
-  for (const r of rows) { const w = CLASS_WEIGHTS[r.Statut] ?? 1; wByClass[r.Statut] += w; totalW += w; }
-  if (!totalW) return 0;
-  let s = 0;
-  Object.values(wByClass).forEach(wc => { const p = wc / totalW; s += p * p; });
-  return 1 - s;
-}
 function erf(x) {
   const sign = x >= 0 ? 1 : -1; x = Math.abs(x);
   const t = 1 / (1 + 0.3275911 * x);
@@ -617,88 +612,85 @@ function simplifyRule(conds) {
   }).join(' AND ');
 }
 
+// Best split by sorted sweep with cumulative statistics: O(n log n) per feature.
+// status mode -> weighted Gini gain ; continuous mode -> relative MSE reduction.
+function bestSplit(rows, feats, conds, minLeaf, mode) {
+  const n = rows.length, isStatus = mode === 'status', K = CLS.length;
+  const w0 = new Array(K).fill(0);
+  let m0 = 0;
+  if (isStatus) rows.forEach(r => { w0[CLS_IDX[r.Statut]] += cw(r); });
+  else m0 = rows.reduce((a, r) => a + r[mode], 0) / n;
+  const gW = w => { let W = 0; for (let k = 0; k < K; k++) W += w[k]; if (!W) return 0; let s = 0; for (let k = 0; k < K; k++) s += (w[k] / W) ** 2; return 1 - s; };
+  const v0 = isStatus ? 0 : rows.reduce((a, r) => a + (r[mode] - m0) ** 2, 0) / n;
+  if (!isStatus && v0 <= 1e-6) return null;
+  const base = isStatus ? gW(w0) : v0;
+  const usedFeats = new Set(conds.map(c => c.split(' ')[0]));
+  const hasPHJ = usedFeats.has('P_HJ'), hasTV = usedFeats.has('T_recuit') || usedFeats.has('V_galva');
+  let best = null;
+  feats.forEach(f => {
+    if (hasPHJ && (f === 'T_recuit' || f === 'V_galva')) return;
+    if (hasTV && f === 'P_HJ') return;
+    const pts = rows.filter(r => !isNaN(r[f])).sort((a, b) => a[f] - b[f]);
+    const m = pts.length;
+    if (m < 2 * minLeaf) return;
+    const tw = new Array(K).fill(0), wl = new Array(K).fill(0), wr = new Array(K).fill(0);
+    let S = 0, Q = 0, sl = 0, ql = 0;
+    pts.forEach(r => { if (isStatus) tw[CLS_IDX[r.Statut]] += cw(r); else { const y = r[mode] - m0; S += y; Q += y * y; } });
+    for (let i = 0; i < m - 1; i++) {
+      const r = pts[i];
+      if (isStatus) wl[CLS_IDX[r.Statut]] += cw(r); else { const y = r[mode] - m0; sl += y; ql += y * y; }
+      const nL = i + 1, nR = m - nL;
+      if (nL < minLeaf || nR < minLeaf || pts[i][f] === pts[i + 1][f]) continue;
+      let score;
+      if (isStatus) {
+        for (let k = 0; k < K; k++) wr[k] = tw[k] - wl[k];
+        score = base - (nL / n) * gW(wl) - (nR / n) * gW(wr);
+      } else {
+        const mL = ql / nL - (sl / nL) ** 2, mR = (Q - ql) / nR - ((S - sl) / nR) ** 2;
+        score = (v0 - (nL / n) * mL - (nR / n) * mR) / v0;
+      }
+      if (!best || score > best.score) best = { score, feat: f, thr: 0.5 * (pts[i][f] + pts[i + 1][f]) };
+    }
+  });
+  if (!best) return null;
+  const { feat, thr } = best;
+  best.left = rows.filter(r => !isNaN(r[feat]) && r[feat] <= thr);
+  best.right = rows.filter(r => !isNaN(r[feat]) && r[feat] > thr);
+  best.pVal = isStatus ? splitPValue(best.left, best.right) : mannWhitneyP(best.left.map(r => r[mode]), best.right.map(r => r[mode]));
+  return best;
+}
+
 function buildTree(rows, feats, depth, conds, mode = 'status', minLeaf = C.leaf) {
   const n = rows.length; if (!n) return null;
-  const okN = rows.filter(r => r.Statut === ST.OK).length;
-  const douxN = rows.filter(r => r.Statut === ST.DOUX).length;
-  const durN = rows.filter(r => r.Statut === ST.DUR).length;
-  const okRate = okN / n, pOK = Math.round(okRate * 100), pDoux = Math.round((douxN / n) * 100), pDur = Math.round((durN / n) * 100);
-  const counts = {}; Object.values(ST).forEach(s => { counts[s] = rows.filter(r => r.Statut === s).length; });
-  const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
+  const cnt = st => rows.filter(r => r.Statut === st).length;
+  const okN = cnt(ST.OK), pct = k => Math.round((cnt(k) / n) * 100);
+  const okRate = okN / n;
+  const stats = { n, okN, okRate, pOK: Math.round(okRate * 100), pDoux: pct(ST.DOUX), pDur: pct(ST.DUR), pDuct: pct(ST.DUCT), pMult: pct(ST.MULT) };
+  stats.top = CLS.map(st => [st, cnt(st)]).sort((a, b) => b[1] - a[1])[0][0];
   const vals = mode !== 'status' ? rows.map(r => r[mode]).filter(v => !isNaN(v)) : [];
-  const meanVal = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : NaN;
-  const stdVal = vals.length > 1 ? Math.sqrt(vals.reduce((a, b) => a + (b - meanVal) ** 2, 0) / (vals.length - 1)) : 0;
+  stats.mode = mode;
+  stats.meanVal = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : NaN;
+  stats.stdVal = vals.length > 1 ? Math.sqrt(vals.reduce((a, b) => a + (b - stats.meanVal) ** 2, 0) / (vals.length - 1)) : 0;
 
   const makeLeaf = () => {
-    const rule = simplifyRule(conds);
-    const leafObj = { leaf: true, n, okN, okRate, pOK, pDoux, pDur, top, mode, meanVal, stdVal, conds, rule };
+    const leafObj = { leaf: true, ...stats, conds, rule: simplifyRule(conds) };
     curLeaves.push(leafObj);
     return leafObj;
   };
 
+  const pure = mode === 'status' && (okN === 0 || okN === n);
+  const best = (depth < C.depth && !pure && n >= 2 * minLeaf) ? bestSplit(rows, feats, conds, minLeaf, mode) : null;
+  let minScore = 0.08;
   if (mode === 'status') {
-    const pure = okN === 0 || okN === n;
-    let best = { gain: 0, feat: null, thr: null, left: null, right: null, pVal: 1 };
-    if (depth < C.depth && !pure && n >= 2 * minLeaf) {
-      const g0 = gini(rows);
-      const usedFeats = new Set(conds.map(c => c.split(' ')[0]));
-      const hasPHJ = usedFeats.has('P_HJ'), hasTV = usedFeats.has('T_recuit') || usedFeats.has('V_galva');
-      feats.forEach(f => {
-        if (hasPHJ && (f === 'T_recuit' || f === 'V_galva')) return;
-        if (hasTV && f === 'P_HJ') return;
-        const pts = rows.filter(r => !isNaN(r[f])).sort((a, b) => a[f] - b[f]);
-        if (pts.length < 2 * minLeaf) return;
-        for (let i = minLeaf - 1; i < pts.length - minLeaf; i++) {
-          if (pts[i][f] === pts[i + 1][f]) continue;
-          const thr = 0.5 * (pts[i][f] + pts[i + 1][f]);
-          const L = rows.filter(r => !isNaN(r[f]) && r[f] <= thr), R = rows.filter(r => !isNaN(r[f]) && r[f] > thr);
-          if (L.length < minLeaf || R.length < minLeaf) continue;
-          const gain = g0 - (L.length / n) * gini(L) - (R.length / n) * gini(R);
-          if (gain > best.gain) best = { gain, feat: f, thr, left: L, right: R, pVal: splitPValue(L, R) };
-        }
-      });
-    }
     const totN = (curReg === 'All' ? data.length : data.filter(d => d.Regime === curReg).length) || n;
-    const minGain = totN < 120 ? 0.018 : 0.012;
-    if (best.gain > minGain && best.pVal < 0.05) {
-      return {
-        leaf: false, n, okN, okRate, pOK, pDoux, pDur, top, mode, meanVal, stdVal, feat: best.feat, thr: best.thr, pVal: best.pVal, conds,
-        left: buildTree(best.left, feats, depth + 1, [...conds, `${best.feat} ≤ ${best.thr.toFixed(2)}`], mode, minLeaf),
-        right: buildTree(best.right, feats, depth + 1, [...conds, `${best.feat} > ${best.thr.toFixed(2)}`], mode, minLeaf)
-      };
-    }
-    return makeLeaf();
+    minScore = totN < 120 ? 0.018 : 0.012;
   }
-
-  const mse = arr => { if (!arr.length) return 0; const m = arr.reduce((a, b) => a + b, 0) / arr.length; return arr.reduce((a, b) => a + (b - m) ** 2, 0) / arr.length; };
-  let best = { relGain: 0, feat: null, thr: null, left: null, right: null, pVal: 1 };
-  const v0 = mse(vals);
-  if (depth < C.depth && v0 > 1e-6 && n >= 2 * minLeaf) {
-    const usedFeats = new Set(conds.map(c => c.split(' ')[0]));
-    const hasPHJ = usedFeats.has('P_HJ'), hasTV = usedFeats.has('T_recuit') || usedFeats.has('V_galva');
-    feats.forEach(f => {
-      if (hasPHJ && (f === 'T_recuit' || f === 'V_galva')) return;
-      if (hasTV && f === 'P_HJ') return;
-      const pts = rows.filter(r => !isNaN(r[f])).sort((a, b) => a[f] - b[f]);
-      if (pts.length < 2 * minLeaf) return;
-      for (let i = minLeaf - 1; i < pts.length - minLeaf; i++) {
-        if (pts[i][f] === pts[i + 1][f]) continue;
-        const thr = 0.5 * (pts[i][f] + pts[i + 1][f]);
-        const L = rows.filter(r => !isNaN(r[f]) && r[f] <= thr), R = rows.filter(r => !isNaN(r[f]) && r[f] > thr);
-        if (L.length < minLeaf || R.length < minLeaf) continue;
-        const relGain = (v0 - (L.length / n) * mse(L.map(r => r[mode])) - (R.length / n) * mse(R.map(r => r[mode]))) / v0;
-        if (relGain > best.relGain) best = { relGain, feat: f, thr, left: L, right: R, pVal: mannWhitneyP(L.map(r => r[mode]), R.map(r => r[mode])) };
-      }
-    });
-  }
-  if (best.relGain > 0.08 && best.pVal < 0.05) {
-    return {
-      leaf: false, n, okN, okRate, pOK, pDoux, pDur, top, mode, meanVal, stdVal, feat: best.feat, thr: best.thr, pVal: best.pVal, conds,
-      left: buildTree(best.left, feats, depth + 1, [...conds, `${best.feat} ≤ ${best.thr.toFixed(2)}`], mode, minLeaf),
-      right: buildTree(best.right, feats, depth + 1, [...conds, `${best.feat} > ${best.thr.toFixed(2)}`], mode, minLeaf)
-    };
-  }
-  return makeLeaf();
+  if (!best || !(best.score > minScore) || !(best.pVal < 0.05)) return makeLeaf();
+  return {
+    leaf: false, ...stats, feat: best.feat, thr: best.thr, pVal: best.pVal, conds,
+    left: buildTree(best.left, feats, depth + 1, [...conds, `${best.feat} ≤ ${best.thr.toFixed(2)}`], mode, minLeaf),
+    right: buildTree(best.right, feats, depth + 1, [...conds, `${best.feat} > ${best.thr.toFixed(2)}`], mode, minLeaf)
+  };
 }
 
 function renderTreeHTML(node, tot, prefix = '', isLast = true, label = '', onBest = false, pStr = '', rows = []) {
@@ -713,7 +705,7 @@ function renderTreeHTML(node, tot, prefix = '', isLast = true, label = '', onBes
     const childP = node.pVal !== undefined ? ` [MW p=${node.pVal < 0.001 ? '<0.001' : node.pVal.toFixed(3)}]` : '';
     const rawHead = label
       ? `${prefix}${conn}${label} (n = ${node.n} | ${metricTxt})${pStr}`
-      : `Root (n = ${node.n} | ${metricTxt} | Soft: ${node.pDoux}% | Hard: ${node.pDur}%)`;
+      : `Root (n = ${node.n} | ${metricTxt} | Soft: ${node.pDoux}% | Hard: ${node.pDur}% | Duct: ${node.pDuct}%)`;
     return [
       `<span style="${style}">${esc(rawHead)}</span>`,
       renderTreeHTML(node.left, tot, nextPref, false, formatSplit(node.feat, '≤', node.thr, rows), onBest && node.bestSide === 'L', childP, rows),
@@ -722,8 +714,8 @@ function renderTreeHTML(node, tot, prefix = '', isLast = true, label = '', onBes
   }
   const pct = (100 * node.n / tot).toFixed(1), badge = onBest ? ' [BEST ROUTE]' : '';
   const leafInfo = (!node.mode || node.mode === 'status')
-    ? `──► [${node.top}] n = ${node.n} (${pct}%) | OK: ${node.pOK}% | Soft: ${node.pDoux}% | Hard: ${node.pDur}%${pStr}${badge}`
-    : `──► ${metricTxt} | n = ${node.n} (${pct}%) | Soft: ${node.pDoux}% | Hard: ${node.pDur}%${pStr}${badge}`;
+    ? `──► [${node.top}] n = ${node.n} (${pct}%) | OK: ${node.pOK}% | Soft: ${node.pDoux}% | Hard: ${node.pDur}% | Duct: ${node.pDuct}%${pStr}${badge}`
+    : `──► ${metricTxt} | n = ${node.n} (${pct}%) | Soft: ${node.pDoux}% | Hard: ${node.pDur}% | Duct: ${node.pDuct}%${pStr}${badge}`;
   return `<span style="${style}">${esc(label ? `${prefix}${conn}${label}  ${leafInfo}` : `All Coils  ${leafInfo}`)}</span>`;
 }
 
@@ -759,7 +751,7 @@ function updateScatter() {
     const target = mode === 'Rp' ? C.rp : (mode === 'Rm' ? C.rm : C.a);
     const tNorm = (!isNaN(target) && vMax > vMin) ? Math.max(0.05, Math.min(0.85, (target - vMin) / (vMax - vMin))) : 0.35;
     traces.push({
-      x: valid.map(d => d[xk]), y: valid.map(d => d[yk]), customdata: valid.map(d => data.indexOf(d)),
+      x: valid.map(d => d[xk]), y: valid.map(d => d[yk]), customdata: valid.map(d => d._i),
       mode: 'markers', type: 'scatter', name: mode,
       marker: {
         size: 11, color: vals,
@@ -774,7 +766,7 @@ function updateScatter() {
       const p = rows.filter(d => d.Statut === st);
       traces.push({ x: [null], y: [null], mode: 'markers', type: 'scatter', name: `${st} (${p.length})`, legendgroup: st, marker: { color: COLORS[st], symbol: 'circle', size: 9 } });
       traces.push({
-        x: p.map(d => d[xk]), y: p.map(d => d[yk]), customdata: p.map(d => data.indexOf(d)),
+        x: p.map(d => d[xk]), y: p.map(d => d[yk]), customdata: p.map(d => d._i),
         mode: 'markers', type: 'scatter', name: `${st} (${p.length})`, legendgroup: st, showlegend: false,
         marker: { color: COLORS[st], symbol: p.map(getShape), size: p.map(d => getShape(d) === 'circle' ? 8 : 10), line: { color: '#0f172a', width: p.map(d => getShape(d) === 'circle' ? 0 : 1) }, opacity: 0.88 },
         text: p.map(d => `${d.CoilID ? 'Coil ' + d.CoilID + '<br>' : ''}Rp ${d.Rp} | Rm ${d.Rm}${isNaN(d.A) ? '' : ' | A ' + d.A + '%'}<br>Th ${d.Th} | CT ${d.CT}${C.route === 'HSM' ? '' : ` | CR ${d.CR} | T ${d.T_recuit} | V ${d.V_galva}`}`)
@@ -805,7 +797,9 @@ function updateScatter() {
     shapes.push({ type: 'line', x0: 0, x1: 1, xref: 'paper', y0: item.thr, y1: item.thr, line: { color: '#0f172a', width: 2, dash: 'dot' } });
     annotations.push({ x: 0.99, xref: 'paper', y: item.thr, text: item.label, showarrow: false, xanchor: 'right', yanchor: 'bottom', bgcolor: 'rgba(255,255,255,0.85)', font: { size: 11, color: '#0f172a' } });
   });
-  Plotly.newPlot('scatterPlot', traces, { margin: { t: 58, l: 55, r: 95, b: 50 }, xaxis: { title: xk }, yaxis: { title: yk }, legend: { orientation: 'h', y: 1.15, x: 0 }, shapes, annotations, hovermode: 'closest' }).then(gd => {
+  Plotly.react('scatterPlot', traces, { margin: { t: 58, l: 55, r: 95, b: 50 }, xaxis: { title: xk }, yaxis: { title: yk }, legend: { orientation: 'h', y: 1.15, x: 0 }, shapes, annotations, hovermode: 'closest' }, { responsive: true }).then(gd => {
+    if (gd._clickBound) return;
+    gd._clickBound = true;
     gd.on('plotly_click', ev => {
       const pt = ev?.points?.find(p => p.customdata !== undefined && p.customdata !== null);
       if (!pt) return;
@@ -936,8 +930,7 @@ function simulate() {
   inp.P_HJ = (!isNaN(inp.T_recuit) && !isNaN(inp.V_galva) && inp.V_galva > 0) ? calcPHJ(inp.T_recuit, inp.V_galva, C.soakLen) : NaN;
   inp.DeltaT_Zn = (!isNaN(inp.T_cool) && !isNaN(inp.T_zinc) && inp.T_zinc > 0) ? inp.T_cool - inp.T_zinc : NaN;
   if ((C.grade === 'AHSS' || C.grade === 'HYBRID') && ![inp.C, inp.Mn, inp.T_recuit].some(isNaN)) {
-    const ac1 = 723 - 10.7 * inp.Mn + 29.1 * (inp.Si || 0) + 16.9 * (inp.Cr || 0);
-    const ac3 = 910 - 203 * Math.sqrt(Math.max(0, inp.C)) + 44.7 * (inp.Si || 0) - 11 * inp.Mn + 31.5 * (inp.Mo || 0);
+    const { ac1, ac3 } = acTemps(inp);
     inp.Theta_DP = ac3 > ac1 + 10 ? (inp.T_recuit - ac1) / (ac3 - ac1) : NaN;
   }
   inp.Bainite_Idx = (C.grade === 'HYBRID' && !isNaN(inp.T_cool) && !isNaN(inp.V_galva) && inp.V_galva > 0) ? inp.T_cool / Math.sqrt(inp.V_galva) : NaN;
@@ -981,6 +974,9 @@ function simulate() {
     return c / E.length;
   };
   const predAll = row => ms.map(m => pred(m, row));
+  // Reference row for audits: optimized (blank) variables take their historical median instead of NaN.
+  const baseRow = { ...inp };
+  ['T_recuit', 'V_galva', 'SPM', 'T_cool'].forEach(k => { if (f.includes(k) && isNaN(baseRow[k])) baseRow[k] = quant(tr.map(d => d[k]), .5); });
   let t = note + `Route: ${isHSM ? 'Hot Rolling only' : 'Annealing / Galva'} | Grade: ${C.grade} | Regime ${reg} | dir. ${C.dir} | ${tr.length} tests | ${modName} model\n`;
   t += `Features: ${f.join(', ')}\n`;
   t += `Out-of-sample R² (coil-grouped CV): ` + ys.map((y,i) => `${y} ${r2[i].toFixed(2)} (±${sdv[i].toFixed(1)})`).join(' | ') + ` | Rp-Rm residual corr. ${corr.toFixed(2)}\n${'-'.repeat(60)}\n`;
@@ -989,7 +985,7 @@ function simulate() {
   if (!isHSM && f.includes('T_recuit')) {
     const tvAll = tr.map(d => d.T_recuit), tLo = quant(tvAll, 0.25), tHi = quant(tvAll, 0.75);
     if (tHi - tLo >= 15) {
-      const pLowT = predAll({...inp, T_recuit: tLo})[1], pHighT = predAll({...inp, T_recuit: tHi})[1];
+      const pLowT = predAll({...baseRow, T_recuit: tLo})[1], pHighT = predAll({...baseRow, T_recuit: tHi})[1];
       if ((C.grade === 'HSLA' || C.grade === 'CMN') && pHighT > pLowT + 8) {
         slopeConflict = true;
         t += `⚠️ PHYSICS AUDIT DISCREPANCY: Model shows Rm increasing (+${(pHighT - pLowT).toFixed(0)} MPa) from ${tLo.toFixed(0)}°C to ${tHi.toFixed(0)}°C (contrary to standard softening). Check sensor drift or campaign covariation.\n`;
@@ -1002,7 +998,7 @@ function simulate() {
   if (!isHSM && f.includes('SPM')) {
     const svAll = tr.map(d => d.SPM), sLo = quant(svAll, 0.20), sHi = quant(svAll, 0.80);
     if (sHi - sLo >= 0.4) {
-      const pLowSPM = predAll({...inp, SPM: sLo})[1], pHighSPM = predAll({...inp, SPM: sHi})[1];
+      const pLowSPM = predAll({...baseRow, SPM: sLo})[1], pHighSPM = predAll({...baseRow, SPM: sHi})[1];
       if (pHighSPM < pLowSPM - 8) {
         t += `⚠️ SPM OPERATOR-BIAS AUDIT: Model predicts lower Rm (${(pHighSPM - pLowSPM).toFixed(0)} MPa) at ${sHi.toFixed(2)}% vs ${sLo.toFixed(2)}% SPM (historical operator compensation, not causality).\n`;
       }
@@ -1045,8 +1041,7 @@ function simulate() {
       if (!isNaN(vg) && vg > 0) r.P_HJ = calcPHJ(temp, vg, C.soakLen);
       if (!isNaN(tc) && !isNaN(r.T_zinc) && r.T_zinc > 0) r.DeltaT_Zn = tc - r.T_zinc;
       if ((C.grade === 'AHSS' || C.grade === 'HYBRID') && ![r.C, r.Mn].some(isNaN)) {
-        const ac1 = 723 - 10.7 * r.Mn + 29.1 * (r.Si || 0) + 16.9 * (r.Cr || 0);
-        const ac3 = 910 - 203 * Math.sqrt(Math.max(0, r.C)) + 44.7 * (r.Si || 0) - 11 * r.Mn + 31.5 * (r.Mo || 0);
+        const { ac1, ac3 } = acTemps(r);
         r.Theta_DP = ac3 > ac1 + 10 ? (temp - ac1) / (ac3 - ac1) : NaN;
       }
       if (C.grade === 'HYBRID' && !isNaN(tc) && !isNaN(vg) && vg > 0) r.Bainite_Idx = tc / Math.sqrt(vg);
@@ -1125,8 +1120,7 @@ function simulate() {
   if (outside.length) t += `⚠️ Outside historical range (2.5–97.5%): ${outside.join(', ')} → extrapolation.\n`;
   t += `ℹ️ Model also reflects past operator practices (correlation, not causality): validate on line.\n`;
   if (C.grade === 'AHSS' && ![inp.C, inp.Mn].some(isNaN)) {
-    const ac1 = 723 - 10.7*inp.Mn + 29.1*(inp.Si||0) + 16.9*(inp.Cr||0);
-    const ac3 = 910 - 203*Math.sqrt(Math.max(0, inp.C)) + 44.7*(inp.Si||0) - 11*inp.Mn + 31.5*(inp.Mo||0);
+    const { ac1, ac3 } = acTemps(inp);
     t += `ℹ️ Estimated critical temperatures: Ac1 ≈ ${ac1.toFixed(0)} °C | Ac3 ≈ ${ac3.toFixed(0)} °C (intercritical window for Dual Phase).\n`;
   }
 
