@@ -941,6 +941,9 @@ function simulate() {
   let tr = pool.filter(d => f.every(c => !isNaN(d[c]))), useA = C.hasA;
   if (useA) { const t2 = tr.filter(d => !isNaN(d.A)); if (t2.length >= 30 && t2.length >= .5*tr.length) tr = t2; else useA = false; }
   if (tr.length < 30) { out.innerText = 'Insufficient data (< 30 complete tests).'; return; }
+  const nCoils = new Set(tr.map((d, i) => d.CoilID || 'i' + i)).size;
+  // Coils of similar thickness (+/-15%): ranges explored by the optimiser must exist for this gauge.
+  const trLoc = (() => { const loc = tr.filter(d => Math.abs(d.Th - inp.Th) <= 0.15 * inp.Th); return loc.length >= 20 ? loc : tr; })();
   const ys = useA ? ['Rp','Rm','A'] : ['Rp','Rm'];
 
   const lams = [0.01, 0.05, 0.2, 0.5, 1.5, 5.0], cands = [];
@@ -968,19 +971,30 @@ function simulate() {
     }
     return c / E.length;
   };
-  const predAll = row => ms.map(m => pred(m, row));
+  const predRaw = row => ms.map(m => pred(m, row));
+  // Observed range of each property in the calibration set (+/-10%): displayed predictions are clipped to it.
+  const yLo = ys.map(y => Math.min(...tr.map(d => d[y]))), yHi = ys.map(y => Math.max(...tr.map(d => d[y])));
+  const yMg = ys.map((_, i) => 0.1 * (yHi[i] - yLo[i]));
+  const predAll = row => predRaw(row).map((v, i) => Math.min(yHi[i] + yMg[i], Math.max(yLo[i] - yMg[i], v)));
+  const isExtrap = row => predRaw(row).some((v, i) => v < yLo[i] - yMg[i] || v > yHi[i] + yMg[i]);
+  const extrapWarn = row => {
+    const raw = predRaw(row), bad = ys.map((y, i) => (raw[i] < yLo[i] - yMg[i] || raw[i] > yHi[i] + yMg[i]) ? `${y} raw ${raw[i].toFixed(1)} outside observed ${yLo[i].toFixed(1)}–${yHi[i].toFixed(1)}` : null).filter(Boolean);
+    return bad.length ? `⚠️ Model extrapolating: ${bad.join('; ')} (displayed values are clipped to the observed range; do not trust this setpoint).\n` : '';
+  };
   // Reference row for audits: optimized (blank) variables take their historical median instead of NaN.
   const baseRow = { ...inp };
   ['T_recuit', 'V_galva', 'SPM', 'T_cool'].forEach(k => { if (f.includes(k) && isNaN(baseRow[k])) baseRow[k] = quant(tr.map(d => d[k]), .5); });
-  let t = note + `Route: ${isHSM ? 'Hot Rolling only' : 'Annealing / Galva'} | Grade: ${C.grade} | Regime ${reg} | dir. ${C.dir} | ${tr.length} tests | ${modName} model\n`;
+  let t = note + `Route: ${isHSM ? 'Hot Rolling only' : 'Annealing / Galva'} | Grade: ${C.grade} | Regime ${reg} | dir. ${C.dir} | ${tr.length} tests / ${nCoils} coils | ${modName} model\n`;
   t += `Features: ${f.join(', ')}\n`;
   t += `Out-of-sample R² (coil-grouped CV): ` + ys.map((y,i) => `${y} ${r2[i].toFixed(2)} (±${sdv[i].toFixed(1)})`).join(' | ') + ` | Rp-Rm residual corr. ${corr.toFixed(2)}\n${'-'.repeat(60)}\n`;
+
+  if (nCoils < 30) t += `⚠️ Only ${nCoils} independent coils in the calibration set (tests of one coil are correlated): treat predictions and probabilities as indicative.\n`;
 
   let slopeConflict = false;
   if (!isHSM && f.includes('T_recuit')) {
     const tvAll = tr.map(d => d.T_recuit), tLo = quant(tvAll, 0.25), tHi = quant(tvAll, 0.75);
     if (tHi - tLo >= 15) {
-      const pLowT = predAll({...baseRow, T_recuit: tLo})[1], pHighT = predAll({...baseRow, T_recuit: tHi})[1];
+      const pLowT = predRaw({...baseRow, T_recuit: tLo})[1], pHighT = predRaw({...baseRow, T_recuit: tHi})[1];
       if ((C.grade === 'HSLA' || C.grade === 'CMN') && pHighT > pLowT + 8) {
         slopeConflict = true;
         t += `⚠️ PHYSICS AUDIT DISCREPANCY: Model shows Rm increasing (+${(pHighT - pLowT).toFixed(0)} MPa) from ${tLo.toFixed(0)}°C to ${tHi.toFixed(0)}°C (contrary to standard softening). Check sensor drift or campaign covariation.\n`;
@@ -993,7 +1007,7 @@ function simulate() {
   if (!isHSM && f.includes('SPM')) {
     const svAll = tr.map(d => d.SPM), sLo = quant(svAll, 0.20), sHi = quant(svAll, 0.80);
     if (sHi - sLo >= 0.4) {
-      const pLowSPM = predAll({...baseRow, SPM: sLo})[1], pHighSPM = predAll({...baseRow, SPM: sHi})[1];
+      const pLowSPM = predRaw({...baseRow, SPM: sLo})[1], pHighSPM = predRaw({...baseRow, SPM: sHi})[1];
       if (pHighSPM < pLowSPM - 8) {
         t += `⚠️ SPM OPERATOR-BIAS AUDIT: Model predicts lower Rm (${(pHighSPM - pLowSPM).toFixed(0)} MPa) at ${sHi.toFixed(2)}% vs ${sLo.toFixed(2)}% SPM (historical operator compensation, not causality).\n`;
       }
@@ -1006,6 +1020,7 @@ function simulate() {
     t += `Predicted: Rp ${p[0].toFixed(0)} (±${sdvAdj[0].toFixed(1)}) MPa | Rm ${p[1].toFixed(0)} (±${sdvAdj[1].toFixed(1)}) MPa${useA ? ` | A ${p[2].toFixed(1)} (±${sdvAdj[2].toFixed(1)}) %` : ''}\n`;
     t += `Uncertainty factor (distance to historical range): ×${kUnc.toFixed(2)}${kUnc > 1.25 ? ' ⚠️ EXTRAPOLATION' : ''}\n`;
     t += `Joint compliance probability: ${Math.max(0, po * 100 - 5).toFixed(0)} % (conservative: raw − 5 pts)\n`;
+    t += extrapWarn(inp);
     const cts = [-20, -10, 0, 10, 20].map(d => inp.CT + d);
     let h = `<b>Sensitivity to Coiling Temperature CT</b><table><tr style="background:#f1f5f9"><th>Metric \\ CT</th>${cts.map(x => `<th>${x} °C</th>`).join('')}</tr><tr><td><b>Prediction</b></td>`;
     cts.forEach(ct => {
@@ -1014,21 +1029,21 @@ function simulate() {
     });
     $('simTab').innerHTML = h + `</tr></table><div style="font-size:.78em;color:#64748b;margin-top:4px">Green ≥ 80% | Yellow 50–80% | Red &lt; 50% | thick border: entered CT</div>`;
   } else {
-    const tv = tr.map(d => d.T_recuit), tHistMin = Math.floor(quant(tv, .05)), tHistMax = Math.ceil(quant(tv, .95));
+    const tv = trLoc.map(d => d.T_recuit), tHistMin = Math.floor(quant(tv, .05)), tHistMax = Math.ceil(quant(tv, .95));
     const tFixed = !isNaN(inp.T_recuit), tMin = tFixed ? inp.T_recuit : tHistMin, tMax = tFixed ? inp.T_recuit : tHistMax;
     const tStep = Math.max(1, Math.round((tMax - tMin) / 20));
     const useV = f.includes('V_galva'), vFixed = useV && !isNaN(inp.V_galva);
     let vGrid = [NaN], vMin = NaN, vMax = NaN;
     if (vFixed) vGrid = [inp.V_galva];
-    else if (useV) { const vs = tr.map(d => d.V_galva); vMin = quant(vs, .05); vMax = quant(vs, .95); vGrid = Array.from({length:8}, (_,i) => vMin + (vMax - vMin) * i / 7); }
+    else if (useV) { const vs = trLoc.map(d => d.V_galva); vMin = quant(vs, .05); vMax = quant(vs, .95); vGrid = Array.from({length:8}, (_,i) => vMin + (vMax - vMin) * i / 7); }
     const useSPM = f.includes('SPM'), spmFixed = useSPM && !isNaN(inp.SPM);
     let spmGrid = [NaN];
     if (spmFixed) spmGrid = [inp.SPM];
-    else if (useSPM) { const spms = tr.map(d => d.SPM), sLo = Math.max(0.95, quant(spms, .10)), sHi = Math.min(1.70, quant(spms, .90)); spmGrid = sHi > sLo ? [sLo, (sLo + sHi)/2, sHi] : [quant(spms, .50)]; }
+    else if (useSPM) { const spms = trLoc.map(d => d.SPM), sLo = Math.max(0.95, quant(spms, .10)), sHi = Math.min(1.70, quant(spms, .90)); spmGrid = sHi > sLo ? [sLo, (sLo + sHi)/2, sHi] : [quant(spms, .50)]; }
     const useTc = f.includes('T_cool'), tcFixed = useTc && !isNaN(inp.T_cool);
     let tcGrid = [NaN];
     if (tcFixed) tcGrid = [inp.T_cool];
-    else if (useTc) { const tcs = tr.map(d => d.T_cool), cLo = Math.max(450, quant(tcs, .10)), cHi = Math.min(478, quant(tcs, .90)); tcGrid = cHi > cLo ? [cLo, (cLo + cHi)/2, cHi] : [Math.min(475, quant(tcs, .50))]; }
+    else if (useTc) { const tcs = trLoc.map(d => d.T_cool), cLo = Math.max(450, quant(tcs, .10)), cHi = Math.min(478, quant(tcs, .90)); tcGrid = cHi > cLo ? [cLo, (cLo + cHi)/2, cHi] : [Math.min(475, quant(tcs, .50))]; }
 
     const grid = [];
     for (let temp = tMin; temp <= tMax; temp += tStep) for (const vg of vGrid) for (const spm of spmGrid) for (const tc of tcGrid) {
@@ -1064,17 +1079,18 @@ function simulate() {
     t += `Predicted: Rp ${best.p[0].toFixed(0)} (±${sdvAdj[0].toFixed(1)}) | Rm ${best.p[1].toFixed(0)} (±${sdvAdj[1].toFixed(1)})${useA ? ` | A ${best.p[2].toFixed(1)} (±${sdvAdj[2].toFixed(1)}) %` : ''}\n`;
     t += `Uncertainty factor (distance to historical range): ×${kUnc.toFixed(2)}${kUnc > 1.25 ? ' ⚠️ EXTRAPOLATION' : ''}\n`;
     t += `Joint compliance probability: ${Math.max(0, best.pOk * 100 - 5).toFixed(0)} % (conservative: raw − 5 pts)\n`;
+    t += extrapWarn(best.r);
     if (maxScore < .95) t += `⚠️ No setpoint reaches 95% compliance: coil at risk.\n`;
 
     if (f.includes('Pos')) {
-      const posVals = pool.map(d => d.Pos).filter(x => !isNaN(x));
+      const posVals = trLoc.map(d => d.Pos).filter(x => !isNaN(x));
       const pLow = posVals.length >= 10 ? Math.round(quant(posVals, 0.10)) : 50, pMid = posVals.length >= 10 ? Math.round(quant(posVals, 0.50)) : 800, pHigh = posVals.length >= 10 ? Math.round(quant(posVals, 0.90)) : 1550;
       const pMinEx = posVals.length >= 10 ? quant(posVals, 0.025) : -Infinity, pMaxEx = posVals.length >= 10 ? quant(posVals, 0.975) : Infinity;
       const zones = [{lbl:`Head (~${pLow} m)`, pos:pLow}, {lbl:`Body (~${pMid} m)`, pos:pMid}, {lbl:`Tail (~${pHigh} m)`, pos:pHigh}];
       const prof = zones.map(z => {
         const rz = {...best.r, Pos: z.pos}, rawP = predAll(rz);
-        const p = [Math.max(0, rawP[0]), Math.max(0, rawP[1]), ...(useA ? [Math.max(0, Math.min(80, rawP[2]))] : [])];
-        const po = pOk(rawP, rz), ext = (z.pos < pMinEx || z.pos > pMaxEx) ? ' ⚠️' : '';
+        const p = rawP.map(x => Math.max(0, x));
+        const po = pOk(rawP, rz), ext = (z.pos < pMinEx || z.pos > pMaxEx || isExtrap(rz)) ? ' ⚠️' : '';
         return {lbl: z.lbl + ext, p, po: Math.round(po * 100)};
       });
       const minZone = prof.reduce((m, c) => c.po < m.po ? c : m);
@@ -1100,7 +1116,8 @@ function simulate() {
   }
 
   const avgR2 = r2.reduce((a,b) => a+b, 0) / r2.length;
-  if (avgR2 < 0.35 || r2.some(x => x < .3)) t += `⚠️ NON-COMPLACENT R² AUDIT (avg R² = ${avgR2.toFixed(2)}): Line setpoints explain less than 35% of property variance; unexplained scatter (±${sdv[0].toFixed(0)} MPa) dominates.\n`;
+  const weak = ys.map((y, i) => [y, r2[i]]).filter(([, v]) => v < 0.3).map(([y, v]) => `${y} (R² ${v.toFixed(2)})`);
+  if (avgR2 < 0.35 || weak.length) t += `⚠️ WEAK MODEL FIT (out-of-sample R²): ${weak.length ? 'low for ' + weak.join(', ') : 'average ' + avgR2.toFixed(2)}. Scatter not explained by the setpoints is large (Rp ±${sdv[0].toFixed(0)} MPa).\n`;
 
   if (!isNaN(inp.Potentiel_HSM)) {
     const hv = pool.map(d => d.Potentiel_HSM).filter(x => !isNaN(x));
@@ -1113,10 +1130,10 @@ function simulate() {
       else t += inp.Potentiel_HSM >= hi ? `high → higher bainitic/martensitic fraction upon coiling.\n` : inp.Potentiel_HSM <= lo ? `low → more ferritic microstructure upon coiling.\n` : `intermediate.\n`;
     } else t += `ℹ️ HSM Potential = ${inp.Potentiel_HSM.toFixed(3)} (insufficient historical data to benchmark).\n`;
   }
-  const outside = (isHSM ? ['Th','CT','V_rot','Nb_eff','C_eq'] : ['Th','CR','CT','V_rot','SPM','T_cool','T_zinc','Nb_eff','C_eq']).filter(c => !isNaN(inp[c])).filter(c => {
-    const a = pool.map(d => d[c]).filter(x => !isNaN(x)); return a.length > 20 && (inp[c] < quant(a, .025) || inp[c] > quant(a, .975));
+  const outside = (isHSM ? ['Th','CT','V_rot','Nb_eff','C_eq','Pos','TF7'] : ['Th','CR','CT','V_rot','SPM','T_cool','T_zinc','Nb_eff','C_eq','Pos','TF7']).filter(c => !isNaN(inp[c])).filter(c => {
+    const a = pool.map(d => d[c]).filter(x => !isNaN(x)); const lo = Math.min(...a), hi = Math.max(...a), mg = 0.01 * Math.max(Math.abs(lo), Math.abs(hi)); return a.length > 20 && (inp[c] < lo - mg || inp[c] > hi + mg);
   });
-  if (outside.length) t += `⚠️ Outside historical range (2.5–97.5%): ${outside.join(', ')} → extrapolation.\n`;
+  if (outside.length) t += `⚠️ Outside historical range (min–max of calibration set): ${outside.join(', ')} → extrapolation.\n`;
   t += `ℹ️ Model also reflects past operator practices (correlation, not causality): validate on line.\n`;
   if (C.grade === 'AHSS' && ![inp.C, inp.Mn].some(isNaN)) {
     const { ac1, ac3 } = acTemps(inp);
