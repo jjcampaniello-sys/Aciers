@@ -1,0 +1,1173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Metallurgical Analysis & Process Window</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; background:#f8fafc; color:#0f172a; margin:0; padding:20px; }
+  .wrap { max-width:1280px; margin:0 auto; }
+  h1 { font-size:22px; margin:0 0 16px; }
+  .card { background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:18px; margin-bottom:18px; box-shadow:0 1px 2px rgba(0,0,0,.04); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px,1fr)); gap:12px; }
+  label { display:block; font-size:12.5px; font-weight:600; margin-bottom:4px; color:#334155; }
+  input, select, button { width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:13.5px; box-sizing:border-box; }
+  button { background:#2563eb; color:#fff; border:none; font-weight:600; cursor:pointer; margin-top:10px; }
+  button:hover { background:#1d4ed8; }
+  .hidden { display:none; }
+  table { width:100%; border-collapse:collapse; font-size:13px; margin-top:8px; }
+  th, td { border:1px solid #e2e8f0; padding:7px 9px; text-align:left; }
+  th { background:#f1f5f9; }
+  .kpi-row { display:flex; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+  .kpi { flex:1; min-width:140px; background:#f1f5f9; padding:10px 14px; border-radius:8px; }
+  .kpi b { font-size:18px; display:block; }
+  .box { background:#f8fafc; border-left:4px solid #16a34a; padding:12px; border-radius:6px; font-family:ui-monospace, monospace; font-size:13px; white-space:pre-line; line-height:1.5; }
+  .best-banner { background:#dcfce7; border:1px solid #86efac; border-left:5px solid #16a34a; color:#14532d; padding:10px 14px; border-radius:8px; font-size:13.5px; margin-bottom:10px; }
+  .best-row { background:#dcfce7 !important; font-weight:700; color:#14532d; }
+  .tabs { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
+  .tab { width:auto; background:#e2e8f0; color:#0f172a; margin:0; padding:7px 14px; }
+  .tab.active { background:#0f172a; color:#fff; }
+  .diag-item { padding:10px 12px; border-radius:8px; margin-bottom:8px; font-size:13.5px; line-height:1.45; }
+  .diag-crit { background:#fee2e2; border-left:5px solid #dc2626; color:#7f1d1d; }
+  .diag-warn { background:#fef9c3; border-left:5px solid #d97706; color:#78350f; }
+  .diag-ok   { background:#dcfce7; border-left:5px solid #16a34a; color:#14532d; }
+  .audit-log { background:#f1f5f9; padding:10px 12px; border-radius:8px; font-family:ui-monospace, monospace; font-size:12.5px; color:#334155; margin-top:8px; white-space:pre-line; }
+  .sim-wrap { margin-top: 15px; font-family: system-ui, -apple-system, sans-serif; }
+  .sim-hero { background: #dcfce7; border: 1px solid #86efac; border-left: 5px solid #16a34a; padding: 12px 16px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+  .sim-hero-title { font-size: 11.5px; font-weight: 700; text-transform: uppercase; color: #15803d; letter-spacing: .04em; }
+  .sim-hero-val { font-size: 18px; font-weight: 800; color: #14532d; margin-top: 2px; }
+  .sim-badge { padding: 6px 12px; border-radius: 8px; font-weight: 700; font-size: 14px; color: #fff; }
+  .sim-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .sim-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; }
+  .sim-card-lbl { font-size: 12px; color: #64748b; font-weight: 600; }
+  .sim-card-val { font-size: 18px; font-weight: 700; color: #0f172a; margin: 2px 0; }
+  .sim-card-sub { font-size: 12px; font-weight: 400; color: #64748b; }
+  .sim-card-spec { font-size: 11.5px; font-weight: 600; }
+  .sim-alerts { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+  .sim-alert { padding: 8px 12px; border-radius: 6px; font-size: 13px; line-height: 1.4; }
+  .sim-alert-warn { background: #fef9c3; border-left: 4px solid #d97706; color: #78350f; }
+  .sim-alert-info { background: #eff6ff; border-left: 4px solid #2563eb; color: #1e3a8a; }
+  .sim-details { background: #f1f5f9; border-radius: 6px; padding: 8px 12px; font-size: 12px; color: #334155; }
+  .sim-details summary { cursor: pointer; font-weight: 600; }
+  .sim-details pre { margin: 8px 0 0; font-family: ui-monospace, monospace; white-space: pre-wrap; line-height: 1.45; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Metallurgical Analysis &amp; Process Window</h1>
+
+<div class="card">
+  <h3>1. File &amp; Criteria</h3>
+  <input type="file" id="fileInput" accept=".xlsm,.xlsx,.xls,.csv" />
+  <div id="sheetControls" class="grid hidden" style="margin-top:12px">
+    <div><label>Sheet:</label><select id="sheetSelect"></select></div>
+    <div><label>Header row:</label><input type="number" id="headerRow" value="1" min="1" max="30"></div>
+    <div><button onclick="parseSheet()">Load Columns</button></div>
+  </div>
+  <div class="grid" style="margin-top:12px">
+    <div><label>Process route:</label>
+      <select id="c_route" onchange="toggleRoute()">
+        <option value="GALVA">Hot Rolling + Annealing / Galva</option>
+        <option value="HSM">Hot Rolling only (stop at coiling CT)</option>
+      </select>
+    </div>
+    <div><label>Steel family:</label>
+      <select id="c_grade">
+        <option value="HSLA">HSLA (Microalloyed Nb/Ti)</option>
+        <option value="CMN">C-Mn / Mild Steel</option>
+        <option value="AHSS">DP / AHSS (Multiphase)</option>
+        <option value="HYBRID">HYBRID (HSLA + Martensite / Bainite)</option>
+      </select>
+    </div>
+    <div><label>Test direction (fixed for analysis):</label>
+      <select id="c_dir"><option value="L">L (Longitudinal)</option><option value="S">S (Transverse)</option><option value="D">D (Diagonal)</option></select></div>
+    <div><label>YS / Rp min (MPa):</label><input type="number" id="c_rp" value="460"></div>
+    <div><label>UTS / Rm max (MPa):</label><input type="number" id="c_rm" value="680"></div>
+    <div><label>Elongation A min (%) (strict &gt;):</label><input type="number" id="c_a" value="15"></div>
+    <div><label>Thin gauge if Th ≤ (mm):</label><input type="number" id="c_lo" step="0.05" value="1.0"></div>
+    <div><label>Thick gauge if Th ≥ (mm):</label><input type="number" id="c_hi" step="0.05" value="1.4"></div>
+    <div><label>CART: min coils / leaf:</label><input type="number" id="c_leaf" value="15"></div>
+    <div><label>CART: max depth:</label><input type="number" id="c_depth" value="3"></div>
+    <div><label>HSM low (blank = auto, P20 of regime):</label><input type="number" id="c_hlo" step="0.01"></div>
+    <div><label>HSM high (blank = auto, P80 of regime):</label><input type="number" id="c_hhi" step="0.01"></div>
+    <div><label>Soak zone length (m) (optional, for P_HJ):</label><input type="number" id="c_soakLen" step="1" min="1" placeholder="auto"></div>
+    <div><label><input type="checkbox" id="c_single" checked style="width:auto"> Single regime (thickness = feature)</label></div>
+  </div>
+</div>
+
+<div id="mappingCard" class="card hidden">
+  <h3>2. Column Mapping</h3>
+  <div id="mappingGrid" class="grid"></div>
+  <button onclick="runAnalysis()" style="max-width:260px">Run Analysis</button>
+</div>
+
+<div id="results" class="hidden">
+  <div class="card">
+    <h3>3. Rejects by Thickness Regime</h3>
+    <div id="kpis" class="kpi-row"></div>
+    <div id="regimeTable"></div>
+  </div>
+  <div class="card" style="border-left:5px solid #2563eb">
+    <h3>2b. Automated Metallurgical Diagnosis &amp; Data Audit</h3>
+    <div id="diagList"></div>
+    <div id="auditLogBox" class="audit-log"></div>
+  </div>
+
+  <div class="card">
+    <h3>4. CART Tree &amp; Operating Window</h3>
+    <div class="tabs" id="regimeTabs"></div>
+    <div class="grid" style="margin-bottom:10px">
+      <div><label>X Axis:</label><select id="xSel" onchange="updateScatter()"></select></div>
+      <div><label>Y Axis:</label><select id="ySel" onchange="updateScatter()"></select></div>
+      <div style="display:flex;align-items:end;padding-bottom:6px;gap:14px;flex-wrap:wrap">
+        <label style="display:inline-flex;align-items:center;gap:6px;font-weight:600;cursor:pointer;">
+          <input type="checkbox" id="c_cartPos" onchange="updateRegime()"> Include Coil Position (Pos) in CART
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-weight:600;cursor:pointer;">
+          <input type="checkbox" id="c_cartMet" checked onchange="updateRegime()"> Include Metallurgical Indices (P_HJ, Θ, ΔT) in CART
+        </label>
+      </div>
+    </div>
+    <div>
+      <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">CART &amp; Color Mode:</label>
+      <select id="targetMode" onchange="updateRegime()" style="padding:6px;border-radius:6px;border:1px solid #cbd5e1;">
+        <option value="status" selected>Status (OK / Reject - Défaut)</option>
+        <option value="Rp">Rp continu (MPa)</option>
+        <option value="Rm">Rm continu (MPa)</option>
+        <option value="A">Allongement A continu (%)</option>
+      </select>
+    </div>
+    <div id="scatterPlot" style="height:440px"></div>
+    <h4 style="margin:14px 0 6px">CART Rules &amp; Best Compliance Path</h4>
+    <div id="bestPathBanner" class="best-banner hidden"></div>
+    <pre id="treeView" style="background:#f8fafc;border:1px solid #e2e8f0;padding:12px;border-radius:8px;font-family:ui-monospace,monospace;font-size:13px;line-height:1.55;overflow-x:auto;margin-bottom:10px"></pre>
+    <div id="rulesTable"></div>
+  </div>
+
+  <div class="card" style="border-left:5px solid #16a34a">
+    <h3 id="simTitle">5. Simulator: Optimal Annealing Setpoint</h3>
+    <p style="font-size:13.5px;color:#475569">Model calibrated on the entered coil's thickness regime with the selected test direction.</p>
+    <label><strong>Load a coil from file:</strong></label>
+    <select id="coilSel" onchange="fillFromCoil()" style="max-width:300px"><option value="">-- Manual entry --</option></select>
+    <div class="grid" style="margin-top:10px">
+      <div><label>Thickness Th (mm) *:</label><input type="number" id="s_Th" step="0.01" value="1.55"></div>
+      <div id="grp_CR"><label>Cold Reduction %CR *:</label><input type="number" id="s_CR" step="0.1" value="56.5"></div>
+      <div><label>Coiling Temp CT (°C) *:</label><input type="number" id="s_CT" value="555"></div>
+      <div><label>ROT Speed:</label><input type="number" id="s_Vrot" step="0.1"></div>
+      <div id="grp_T"><label>Annealing Temp (°C) (blank = optimized):</label><input type="number" id="s_T" step="1"></div>
+      <div id="grp_V"><label>Annealing Line Speed (blank = optimized):</label><input type="number" id="s_V" step="1"></div>
+      <div id="grp_SPM"><label>Temper Rolling % (SPM) (blank = optimized):</label><input type="number" id="s_SPM" step="0.05"></div>
+      <div id="grp_Tcool"><label>Post-Cooling Temp (°C) (blank = optimized):</label><input type="number" id="s_Tcool" step="1"></div>
+      <div id="grp_Tzinc"><label>Zinc Pot Temp (°C):</label><input type="number" id="s_Tzinc" step="1"></div>
+
+      <div><label>C wt%:</label><input type="number" id="s_C" step="0.001"></div>
+      <div><label>Mn wt%:</label><input type="number" id="s_Mn" step="0.01"></div>
+      <div><label>Nb wt%:</label><input type="number" id="s_Nb" step="0.001"></div>
+      <div><label>Ti wt%:</label><input type="number" id="s_Ti" step="0.001"></div>
+      <div><label>N wt%:</label><input type="number" id="s_N" step="0.0001"></div>
+      <div><label>Si wt%:</label><input type="number" id="s_Si" step="0.01"></div>
+      <div><label>Cr wt%:</label><input type="number" id="s_Cr" step="0.01"></div>
+      <div><label>Mo wt%:</label><input type="number" id="s_Mo" step="0.001"></div>
+      <div><label>B wt%:</label><input type="number" id="s_B" step="0.0001"></div>
+      <div><label>Mother Coil Position (LENGTH_POS_MOTHER):</label><input type="number" id="s_Pos" step="1"></div>
+      <div><label>Hot Rolling Temp (TEMP_START_F7):</label><input type="number" id="s_TF7" step="1"></div>
+    </div>
+    <button id="simBtn" onclick="simulate()" style="background:#16a34a">Calculate Setpoint</button>
+    <div id="simOut" style="margin-top:15px;display:none"></div>
+    <div id="simProfile" style="margin-top:14px;overflow-x:auto"></div>
+    <div id="simTab" style="margin-top:14px;overflow-x:auto"></div>
+  </div>
+</div>
+</div>
+
+<script>
+const FIELDS = [
+  {id:'Rp',label:'YS / Rp (MPa)',req:1},{id:'Rm',label:'UTS / Rm (MPa)',req:1},{id:'A',label:'Elongation A (%)'},
+  {id:'Th',label:'Final Thickness (mm)',req:1},{id:'CR',label:'Cold Reduction %CR',req:1},{id:'CT',label:'Coiling Temp CT (°C)',req:1},
+  {id:'T_recuit',label:'Annealing Temp (°C)',req:1},{id:'V_galva',label:'Annealing Line Speed',req:1},{id:'SPM',label:'Temper Rolling % (SPM)'},
+  {id:'T_cool',label:'Post-Cooling Temp (°C) (Optional)'},{id:'T_zinc',label:'Zinc Pot Temp (°C) (Optional)'},
+  {id:'V_rot',label:'ROT Speed'},{id:'Nb',label:'Nb (wt%)'},{id:'Ti',label:'Ti (wt%)'},{id:'N',label:'N (wt%)'},
+  {id:'C',label:'C (wt%)'},{id:'Mn',label:'Mn (wt%)'},{id:'Dir',label:'Test Direction'},{id:'CoilID',label:'Coil ID (ideally unique per coil)'},
+  {id:'Si',label:'Si (wt%)'},{id:'Cr',label:'Cr (wt%)'},{id:'Mo',label:'Mo (wt%)'},{id:'B',label:'B (wt%)'},
+  {id:'Pos',label:'Mother Coil Position (LENGTH_POS_MOTHER)'},{id:'TF7',label:'Hot Rolling Temp (TEMP_START_F7)'}
+];
+
+const ST = {OK:'Compliant', DOUX:'Soft Reject', DUR:'Hard Reject', DUCT:'Ductility Reject', MULT:'Multiple Reject'};
+const CLASS_WEIGHTS = {[ST.OK]:1.0, [ST.DOUX]:2.0, [ST.DUR]:2.5, [ST.DUCT]:2.5, [ST.MULT]:3.0};
+const COLORS = {[ST.OK]:'#16a34a',[ST.DOUX]:'#2563eb',[ST.DUR]:'#dc2626',[ST.DUCT]:'#d97706',[ST.MULT]:'#7c3aed'};
+const REGS = ['Thin','Medium','Thick','All'];
+let wb = null, raw = [], all = [], data = [], C = {}, curReg = 'Medium', curLeaves = [], currentTree = null, selectedIdxs = [];
+
+function toggleRoute() {
+  const isHSM = $('c_route').value === 'HSM';
+  ['CR', 'T_recuit', 'V_galva'].forEach(id => {
+    const f = FIELDS.find(x => x.id === id);
+    if (f) f.req = isHSM ? 0 : 1;
+  });
+  $('grp_CR').classList.toggle('hidden', isHSM);
+  $('grp_V').classList.toggle('hidden', isHSM);
+  $('simTitle').innerText = isHSM ? '5. Simulator: Hot-Rolled Properties Prediction' : '5. Simulator: Optimal Annealing Setpoint';
+  $('simBtn').innerText = isHSM ? 'Predict Properties (Rp, Rm, A)' : 'Calculate Setpoint';
+  $('grp_T').classList.toggle('hidden', isHSM);
+  $('grp_SPM').classList.toggle('hidden', isHSM);
+  $('grp_Tcool').classList.toggle('hidden', isHSM);
+  $('grp_Tzinc').classList.toggle('hidden', isHSM);
+  if (wb) parseSheet();
+}
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const regime = th => C.single ? 'All' : (th <= C.lo ? 'Thin' : th >= C.hi ? 'Thick' : 'Medium');
+const quant = (a, q) => { const s = [...a].sort((x,y) => x-y), i = (s.length-1)*q, l = Math.floor(i); return l === i ? s[l] : s[l] + (s[l+1]-s[l])*(i-l); };
+const soakHours = (speed, soakLen) => (!isNaN(soakLen) && soakLen > 0) ? soakLen / (60 * speed) : (60 / speed) / 60;
+const calcPHJ = (temp, speed, soakLen) => (temp + 273.15) * (20 + Math.log10(Math.max(1e-4, soakHours(speed, soakLen))));
+
+$('fileInput').onchange = e => {
+  const file = e.target.files[0]; if (!file) return;
+  const r = new FileReader();
+  r.onload = ev => {
+    wb = XLSX.read(new Uint8Array(ev.target.result), {type:'array'});
+    $('sheetSelect').innerHTML = wb.SheetNames.map(n => `<option>${esc(n)}</option>`).join('');
+    $('sheetControls').classList.remove('hidden');
+    parseSheet();
+  };
+  r.readAsArrayBuffer(file);
+};
+
+function parseSheet() {
+  if (!wb) return;
+  const rows = XLSX.utils.sheet_to_json(wb.Sheets[$('sheetSelect').value], {header:1, defval:''});
+  const hi = parseInt($('headerRow').value, 10) - 1;
+  if (rows.length <= hi) return alert('Invalid header row.');
+  const headers = rows[hi].map((h,i) => h ? String(h).trim() : `Col_${i+1}`);
+  raw = rows.slice(hi+1).map(r => { const o = {}; headers.forEach((h,i) => o[h] = r[i]); return o; });
+  $('mappingGrid').innerHTML = FIELDS.map(f => `<div><label>${f.label}${f.req ? ' *' : ''}</label><select id="map_${f.id}"><option value="">(Ignore)</option>${headers.map(h => `<option value="${esc(h)}">${esc(h)}</option>`).join('')}</select></div>`).join('');
+  try {
+    const sv = JSON.parse(localStorage.getItem('hsla_mapping') || '{}');
+    FIELDS.forEach(f => { if (sv[f.id] && headers.includes(sv[f.id])) $('map_'+f.id).value = sv[f.id]; });
+  } catch(e) {}
+  $('mappingCard').classList.remove('hidden');
+}
+
+function completenessScore(it) {
+  let sc = 0;
+  for (const f of FIELDS) {
+    if (f.id === 'Dir' || f.id === 'CoilID') { if (it[f.id]) sc += 1; }
+    else if (!isNaN(it[f.id])) sc += 1;
+  }
+  return sc;
+}
+
+function runAnalysis() {
+  for (const f of FIELDS.filter(x => x.req)) if (!$('map_'+f.id).value) return alert('Required column: ' + f.label);
+  try { const m = {}; FIELDS.forEach(f => m[f.id] = $('map_'+f.id).value); localStorage.setItem('hsla_mapping', JSON.stringify(m)); } catch(e) {}
+  selectedIdxs = [];
+  const soakLenRaw = parseFloat($('c_soakLen').value);
+  C = {
+    rp:+$('c_rp').value, rm:+$('c_rm').value, a:+$('c_a').value, lo:+$('c_lo').value, hi:+$('c_hi').value,
+    dir:$('c_dir').value, leaf:Math.max(5,+$('c_leaf').value||15), depth:+$('c_depth').value||3,
+    hlo:parseFloat($('c_hlo').value), hhi:parseFloat($('c_hhi').value),
+    soakLen: (!isNaN(soakLenRaw) && soakLenRaw > 0) ? soakLenRaw : NaN,
+    single:$('c_single').checked, route:$('c_route').value, grade:$('c_grade').value
+  };
+  const reqIds = C.route === 'HSM' ? ['Rp','Rm','Th','CT'] : ['Rp','Rm','Th','CR','CT','T_recuit','V_galva'];
+  const dirMapped = !!$('map_Dir').value;
+  const dedupMap = new Map();
+  let dupCount = 0, preDedupCount = 0, skipReq = 0, skipDir = 0;
+
+  raw.forEach(row => {
+    const it = {};
+    FIELDS.forEach(f => {
+      const col = $('map_'+f.id).value;
+      if (f.id === 'Dir') it.Dir = col ? String(row[col] ?? '').trim().toUpperCase() : '';
+      else if (f.id === 'CoilID') it.CoilID = col ? String(row[col] ?? '').trim() : '';
+      else {
+        const rawVal = col ? String(row[col] ?? '').replace(/\s+/g, '').replace(',', '.') : '';
+        it[f.id] = rawVal === '' ? NaN : parseFloat(rawVal);
+      }
+    });
+    if (reqIds.some(id => isNaN(it[id]))) { skipReq++; return; }
+    if (dirMapped && it.Dir !== C.dir) { skipDir++; return; }
+    preDedupCount++;
+
+    const doux = it.Rp < C.rp, dur = it.Rm > C.rm, duct = !isNaN(it.A) && it.A <= C.a;
+    const n = doux + dur + duct;
+    it.Statut = n > 1 ? ST.MULT : doux ? ST.DOUX : dur ? ST.DUR : duct ? ST.DUCT : ST.OK;
+    if (![it.Nb,it.N,it.Ti].some(isNaN)) it.Nb_eff = it.Nb - Math.max(0, 6.64 * (it.N - 0.292 * it.Ti));
+    if (![it.C, it.Mn].some(isNaN)) {
+      it.C_eq = (C.grade === 'AHSS' || C.grade === 'HYBRID')
+        ? it.C + (it.Mn + (it.Si || 0)) / 6 + ((it.Cr || 0) + (it.Mo || 0)) / 5 + 5 * (it.B || 0)
+        : it.C + it.Mn / 6;
+    }
+    if (!isNaN(it.V_rot) && it.CT > 400) it.Potentiel_HSM = it.V_rot / (it.CT - 400);
+    if (!isNaN(it.T_recuit) && !isNaN(it.V_galva) && it.V_galva > 0) {
+      it.P_HJ = calcPHJ(it.T_recuit, it.V_galva, C.soakLen);
+    }
+    if (!isNaN(it.T_cool) && !isNaN(it.T_zinc) && it.T_zinc > 0) {
+      it.DeltaT_Zn = it.T_cool - it.T_zinc;
+    }
+    if (C.grade === 'HYBRID' && !isNaN(it.T_cool) && !isNaN(it.V_galva) && it.V_galva > 0) {
+      it.Bainite_Idx = it.T_cool / Math.sqrt(it.V_galva);
+    }
+    if ((C.grade === 'AHSS' || C.grade === 'HYBRID') && ![it.C, it.Mn, it.T_recuit].some(isNaN)) {
+      const ac1 = 723 - 10.7 * it.Mn + 29.1 * (it.Si || 0) + 16.9 * (it.Cr || 0);
+      const ac3 = 910 - 203 * Math.sqrt(Math.max(0, it.C)) + 44.7 * (it.Si || 0) - 11 * it.Mn + 31.5 * (it.Mo || 0);
+      if (ac3 > ac1 + 10) it.Theta_DP = (it.T_recuit - ac1) / (ac3 - ac1);
+    }
+    it.Regime = regime(it.Th);
+
+    if (it.CoilID) {
+      const fmt = v => (isNaN(v) ? 'NA' : Number(v).toFixed(1));
+      const procSig = [fmt(it.Th), fmt(it.CR), fmt(it.CT), fmt(it.T_recuit), fmt(it.V_galva), fmt(it.SPM), fmt(it.T_cool)].join('|');
+      const mechSig = `${fmt(it.Rp)}|${fmt(it.Rm)}|${fmt(it.A)}`;
+      const uKey = !isNaN(it.Pos)
+        ? `${it.CoilID}_${it.Dir}_P${Math.round(it.Pos)}_${procSig}`
+        : `${it.CoilID}_${it.Dir}_NA_${procSig}_${mechSig}`;
+      if (dedupMap.has(uKey)) {
+        dupCount++;
+        const prev = dedupMap.get(uKey);
+        if (completenessScore(it) >= completenessScore(prev)) dedupMap.set(uKey, it);
+        return;
+      }
+      dedupMap.set(uKey, it);
+    } else {
+      dedupMap.set(`__row_${preDedupCount}`, it);
+    }
+  });
+
+  all = Array.from(dedupMap.values());
+  data = all;
+  C.hasA = data.some(d => !isNaN(d.A));
+  if (!data.length) return alert(`0 valid rows (skipped: ${skipReq} missing/NaN required fields, ${skipDir} direction != ${C.dir}).`);
+
+  const auditLines = [];
+  auditLines.push(`ℹ️ Filtering: ${data.length} retained (skipped: ${skipReq} missing/NaN required, ${skipDir} direction != ${C.dir}).`);
+  if (!isNaN(C.soakLen)) auditLines.push(`ℹ️ Soak zone length: ${C.soakLen} m (active for P_HJ soak time).`);
+  else auditLines.push(`⚪ Soak zone length: not set (P_HJ uses normalized speed proxy).`);
+  if (dupCount > 0) {
+    const pctDup = preDedupCount ? Math.round((dupCount / preDedupCount) * 100) : 0;
+    auditLines.push(`ℹ️ Deduplication: ${dupCount}/${preDedupCount} (${pctDup}%) duplicate rows removed (adaptive CoilID/Dir/Pos/process signature; most complete kept).`);
+  }
+  [
+    {id:'V_rot', label:'HSM ROT Cooling Rate'},
+    {id:'T_cool', label:'Post-Cooling Temp'},
+    {id:'T_zinc', label:'Zinc Pot Temp'}
+  ].forEach(s => {
+    if (!$('map_'+s.id).value) { auditLines.push(`⚪ ${s.label}: not mapped in Column Mapping.`); return; }
+    const nonZero = data.filter(d => !isNaN(d[s.id]) && d[s.id] > 0).length;
+    if (nonZero < data.length * 0.5) {
+      data.forEach(d => { d[s.id] = NaN; });
+      auditLines.push(`⚠️ ${s.label}: excluded from modeling (${Math.round((1 - nonZero/data.length)*100)}% zero or missing values).`);
+    } else {
+      auditLines.push(`✅ ${s.label}: active (${nonZero}/${data.length} valid coils).`);
+    }
+  });
+  data.forEach(it => {
+    it.Potentiel_HSM = (!isNaN(it.V_rot) && it.V_rot > 0 && it.CT > 400) ? it.V_rot / (it.CT - 400) : NaN;
+  });
+  window.lastAuditLines = auditLines;
+  render();
+}
+
+function runAutomatedDiagnosis(rows, auditLines, regLabel = 'All') {
+  const diags = [];
+  if (C.route === 'GALVA') {
+    const validSPM = rows.filter(d => !isNaN(d.SPM) && d.SPM > 0);
+    if (validSPM.length >= 20) {
+      const globalOkPct = (validSPM.filter(d => d.Statut === ST.OK).length / validSPM.length) * 100;
+      const globalHardDuctPct = (validSPM.filter(d => [ST.DUCT, ST.DUR, ST.MULT].includes(d.Statut)).length / validSPM.length) * 100;
+      const spmP20 = quant(validSPM.map(d => d.SPM), 0.20);
+      const spmP80 = quant(validSPM.map(d => d.SPM), 0.80);
+
+      let bestLow = null;
+      for (let thr = Math.max(0.3, spmP20); thr <= Math.min(1.25, spmP80); thr += 0.05) {
+        const sub = validSPM.filter(d => d.SPM <= thr + 1e-6);
+        if (sub.length >= 8) {
+          const okPct = (sub.filter(d => d.Statut === ST.OK).length / sub.length) * 100;
+          if (okPct <= globalOkPct - 15) bestLow = { thr, n: sub.length, okPct: Math.round(okPct) };
+        }
+      }
+
+      let bestHigh = null;
+      for (let thr = Math.min(2.2, spmP80); thr >= Math.max(1.25, spmP20); thr -= 0.05) {
+        const sub = validSPM.filter(d => d.SPM >= thr - 1e-6);
+        if (sub.length >= 8) {
+          const failPct = (sub.filter(d => [ST.DUCT, ST.DUR, ST.MULT].includes(d.Statut)).length / sub.length) * 100;
+          if (failPct >= globalHardDuctPct + 10) bestHigh = { thr, n: sub.length, failPct: Math.round(failPct) };
+        }
+      }
+
+      const safeMin = bestLow ? (bestLow.thr + 0.05) : Math.min(...validSPM.map(d => d.SPM));
+      const safeMax = bestHigh ? (bestHigh.thr - 0.05) : Math.max(...validSPM.map(d => d.SPM));
+
+      if (bestLow) {
+        diags.push({cls:'diag-crit', text:`<strong>CRITICAL — Low Skin-Pass Elongation (SPM ≤ ${bestLow.thr.toFixed(2)}%):</strong> ${bestLow.n} coils in this range achieve only <b>${bestLow.okPct}% compliance</b> (vs ${Math.round(globalOkPct)}% average). <b>Set minimum SPM limit to ≥ ${safeMin.toFixed(2)}%</b>.`});
+      }
+      if (bestHigh) {
+        diags.push({cls:'diag-warn', text:`<strong>WARNING — High Skin-Pass Saturation (SPM ≥ ${bestHigh.thr.toFixed(2)}%):</strong> ${bestHigh.failPct}% of coils in this range (${bestHigh.n} coils) fail on low ductility or high strength (vs ${Math.round(globalHardDuctPct)}% average). <b>Set maximum SPM limit to ≤ ${safeMax.toFixed(2)}%</b> (recommended window: ${safeMin.toFixed(2)}% – ${safeMax.toFixed(2)}%).`});
+      }
+    }
+
+    const coolVals = rows.map(d => d.T_cool).filter(v => !isNaN(v));
+    const coolThr = coolVals.length >= 20 ? Math.max(485, quant(coolVals, 0.90)) : 485;
+    const hotCool = rows.filter(d => !isNaN(d.T_cool) && d.T_cool >= coolThr);
+    if (hotCool.length >= 2) {
+      const failed = hotCool.filter(d => d.Statut !== ST.OK);
+      const failHot = Math.round(failed.length / hotCool.length * 100);
+      if (failHot >= 50) {
+        const causes = [...new Set(failed.map(d => d.Statut))].join(', ');
+        diags.push({
+          cls: 'diag-warn',
+          text: `<strong>WARNING — Post-Cooling Exit Temperature Excursion (≥ ${coolThr.toFixed(0)}°C):</strong> ${failHot}% of coils exiting cooling ≥ ${coolThr.toFixed(0)}°C (${hotCool.length} coils) fail (actual reject type: <b>${causes}</b>). Keep exit cooling temperature inside nominal regime.`
+        });
+      }
+    }
+    const posVals = rows.map(d => d.Pos).filter(v => !isNaN(v));
+    const tailThr = posVals.length >= 20 ? Math.max(1200, quant(posVals, 0.85)) : 1500;
+    const tail = rows.filter(d => !isNaN(d.Pos) && d.Pos >= tailThr);
+    if (tail.length >= 10) {
+      const tailFail = Math.round(tail.filter(d => [ST.DUR, ST.DUCT, ST.MULT].includes(d.Statut)).length / tail.length * 100);
+      if (tailFail > 40) diags.push({cls:'diag-warn', text:`<strong>WARNING — Mother Coil Tail-End Vulnerability (Pos ≥ ${tailThr.toFixed(0)} m):</strong> ${tailFail}% of tail-end tests fail on high Rm or low elongation. Avoid combining high annealing T° with slow line speeds on long coils.`});
+    }
+  }
+  if (!diags.length) diags.push({cls:'diag-ok', text:`<strong>No major operational lock detected:</strong> Process parameters show no severe threshold breakdown; examine CART rules and Simulator sensitivity below.`});
+  const headerHTML = `<div style="font-size:12.5px;color:#475569;margin-bottom:8px;">Showing diagnosis for thickness regime: <b>${esc(regLabel)}</b> (${rows.length} coils)</div>`;
+  $('diagList').innerHTML = headerHTML + diags.map(d => `<div class="diag-item ${d.cls}">${d.text}</div>`).join('');
+  $('auditLogBox').innerText = auditLines.join('\n');
+}
+
+function render() {
+  $('results').classList.remove('hidden');
+  const tot = data.length, cnt = st => data.filter(d => d.Statut === st).length, pct = n => tot ? (100*n/tot).toFixed(1) : '0.0';
+  const rej = tot - cnt(ST.OK);
+  $('kpis').innerHTML = [
+    ['Overall Reject', `${rej}/${tot} (${pct(rej)}%)`], ['Soft', `${cnt(ST.DOUX)} (${pct(cnt(ST.DOUX))}%)`],
+    ['Hard', `${cnt(ST.DUR)} (${pct(cnt(ST.DUR))}%)`], ['Ductility', `${cnt(ST.DUCT)} (${pct(cnt(ST.DUCT))}%)`],
+    ['Multiple', `${cnt(ST.MULT)} (${pct(cnt(ST.MULT))}%)`], ['Coils', tot]
+  ].map(([k,v]) => `<div class="kpi"><span>${k}</span><b>${v}</b></div>`).join('');
+
+  $('regimeTable').innerHTML = `<table><tr><th>Regime</th><th>Coils</th><th>Compliant</th><th>Soft</th><th>Hard</th><th>Ductility</th><th>Multiple</th><th>% Reject</th></tr>` +
+    REGS.map(r => {
+      const sub = r === 'All' ? data : data.filter(d => d.Regime === r), n = sub.length;
+      if (!n) return `<tr><td>${r}</td><td colspan="7">0 coils</td></tr>`;
+      const ok = sub.filter(d => d.Statut === ST.OK).length;
+      return `<tr><td><b>${r}</b></td><td>${n}</td><td>${ok}</td><td>${sub.filter(d=>d.Statut===ST.DOUX).length}</td><td>${sub.filter(d=>d.Statut===ST.DUR).length}</td><td>${sub.filter(d=>d.Statut===ST.DUCT).length}</td><td>${sub.filter(d=>d.Statut===ST.MULT).length}</td><td><b>${(100*(n-ok)/n).toFixed(1)}%</b></td></tr>`;
+    }).join('') + `</table>`;
+
+  const nc = (C.route === 'HSM'
+    ? ['CT','V_rot','Potentiel_HSM','Th','Nb_eff','C_eq','Pos','TF7','A']
+    : ['T_recuit','V_galva','P_HJ','Theta_DP','Bainite_Idx','SPM','T_cool','T_zinc','DeltaT_Zn','CT','V_rot','Potentiel_HSM','CR','Th','Nb_eff','C_eq','Pos','TF7','A']
+  ).filter(k => data.some(d => !isNaN(d[k])));
+  ['xSel','ySel'].forEach((id, idx) => { $(id).innerHTML = nc.map(k => `<option>${k}</option>`).join(''); $(id).selectedIndex = Math.min(idx, nc.length-1); });
+
+  $('coilSel').innerHTML = `<option value="">-- Manual entry --</option>` + data.map((d,i) => `<option value="${i}">${esc(d.CoilID || 'Coil '+(i+1))} | Th=${d.Th} | ${d.Statut}</option>`).join('');
+  const bestReg = C.single ? 'All' : REGS.slice(0,3).sort((a,b) => data.filter(d=>d.Regime===b).length - data.filter(d=>d.Regime===a).length)[0];
+  $('regimeTabs').innerHTML = (C.single ? ['All'] : REGS).map(r => `<button class="tab ${r===bestReg?'active':''}" onclick="selectReg('${r}',this)">${r}</button>`).join('');
+  curReg = bestReg;
+  updateRegime();
+}
+
+function selectReg(r, btn) { curReg = r; document.querySelectorAll('.tab').forEach(b => b.classList.remove('active')); btn.classList.add('active'); updateRegime(); }
+
+function markBestPath(node) {
+  if (!node) return null;
+  if (!node.feat) { node.bestRate = node.okRate; node.bestN = node.n; return node; }
+  const L = markBestPath(node.left), R = markBestPath(node.right);
+  const takeL = (L.bestRate > R.bestRate + 1e-6) || (Math.abs(L.bestRate - R.bestRate) <= 1e-6 && L.bestN >= R.bestN);
+  const win = takeL ? L : R;
+  node.bestRate = win.bestRate; node.bestN = win.bestN; node.bestSide = takeL ? 'L' : 'R';
+  return node;
+}
+
+function updateRegime() {
+  const rows = curReg === 'All' ? data : data.filter(d => d.Regime === curReg);
+  runAutomatedDiagnosis(rows, window.lastAuditLines || [], curReg);
+  const metFeats = ['P_HJ', 'Theta_DP', 'Bainite_Idx', 'DeltaT_Zn'];
+  const incMet = $('c_cartMet') ? $('c_cartMet').checked : true;
+  const allowSpeed = curReg !== 'All';
+  const cand = (C.route === 'HSM'
+    ? ['CT', 'V_rot', 'TF7', ...(C.single ? ['Th'] : [])]
+    : ['T_recuit', ...(allowSpeed ? ['V_galva'] : []), 'P_HJ', 'Theta_DP', 'Bainite_Idx', 'SPM', 'T_cool', 'T_zinc', 'DeltaT_Zn', 'CT', 'V_rot', 'CR', 'TF7', ...(C.single ? ['Th'] : [])]
+  ).filter(k => incMet || !metFeats.includes(k));
+  if ($('c_cartPos') && $('c_cartPos').checked) cand.push('Pos');
+
+  const feats = cand.filter(k => rows.filter(d => !isNaN(d[k])).length >= 0.8 * rows.length);
+  curLeaves = [];
+  const mode = $('targetMode') ? $('targetMode').value : 'status';
+  const validRows = mode === 'status' ? rows : rows.filter(r => !isNaN(r[mode]));
+  const effLeaf = validRows.length < 2 * C.leaf ? Math.max(5, Math.floor(validRows.length * 0.25)) : C.leaf;
+  const tree = buildTree(validRows, feats, 0, [], mode, effLeaf);
+
+  currentTree = tree;
+  const tot = validRows.length || 1;
+  const banner = $('bestPathBanner');
+  if (tree) {
+    markBestPath(tree);
+    $('treeView').style.display = 'block';
+    $('treeView').innerHTML = renderTreeHTML(tree, tot, '', true, '', true, '', validRows);
+    const sortFn = mode === 'status'
+      ? (a, b) => (b.okRate - a.okRate) || (b.n - a.n)
+      : (mode === 'Rm' ? (a, b) => (a.meanVal - b.meanVal) || (b.n - a.n) : (a, b) => (b.meanVal - a.meanVal) || (b.n - a.n));
+    const bestLeaf = [...curLeaves].sort(sortFn)[0];
+    if (bestLeaf) {
+      banner.classList.remove('hidden');
+      const unit = mode === 'A' ? '%' : 'MPa';
+      const headInfo = mode === 'status'
+        ? `Best Compliance Route (${bestLeaf.pOK}% Compliant | ${bestLeaf.n}/${tot} coils)`
+        : `Best ${mode} Route (${bestLeaf.meanVal.toFixed(1)} ± ${bestLeaf.stdVal.toFixed(1)} ${unit} | OK: ${bestLeaf.pOK}% | ${bestLeaf.n}/${tot} coils)`;
+      banner.innerHTML = `<strong>${headInfo}:</strong> ${esc(bestLeaf.rule || 'All coils (no split)')}`;
+    } else banner.classList.add('hidden');
+  } else {
+    $('treeView').style.display = 'none';
+    banner.classList.add('hidden');
+  }
+  const sortFn2 = mode === 'status'
+    ? (a, b) => (b.okRate - a.okRate) || (b.n - a.n)
+    : (mode === 'Rm' ? (a, b) => (a.meanVal - b.meanVal) || (b.n - a.n) : (a, b) => (b.meanVal - a.meanVal) || (b.n - a.n));
+  const sortedLeaves = [...curLeaves].sort(sortFn2);
+  const bestRule = sortedLeaves.length ? sortedLeaves[0].rule : null;
+  const isCont = mode !== 'status';
+  const unit = mode === 'A' ? '%' : 'MPa';
+
+  $('rulesTable').innerHTML = sortedLeaves.length
+    ? `<table><tr><th>CART Rule</th><th>Coils</th><th>%</th>${isCont ? `<th>${mode} (Mean ± SD)</th>` : ''}<th>Main Status</th><th>% Compliant</th><th>% Soft</th><th>% Hard</th></tr>` +
+      sortedLeaves.map(l => {
+        const isBest = l.rule === bestRule;
+        const meanCell = isCont ? `<td><b>${l.meanVal.toFixed(1)} ± ${l.stdVal.toFixed(1)} ${unit}</b></td>` : '';
+        return `<tr class="${isBest ? 'best-row' : ''}"><td>${esc(l.rule || 'All')}</td><td>${l.n}</td><td>${(100*l.n/tot).toFixed(1)}%</td>${meanCell}<td><b>${l.top}</b></td><td>${l.pOK}%</td><td>${l.pDoux}%</td><td>${l.pDur}%</td></tr>`;
+      }).join('') + `</table>`
+    : '<p>Insufficient data for CART.</p>';
+  updateScatter();
+}
+
+function gini(rows) {
+  const n = rows.length; if (!n) return 0;
+  let totalW = 0;
+  const wByClass = {};
+  Object.values(ST).forEach(st => { wByClass[st] = 0; });
+  for (const r of rows) { const w = CLASS_WEIGHTS[r.Statut] ?? 1; wByClass[r.Statut] += w; totalW += w; }
+  if (!totalW) return 0;
+  let s = 0;
+  Object.values(wByClass).forEach(wc => { const p = wc / totalW; s += p * p; });
+  return 1 - s;
+}
+function erf(x) {
+  const sign = x >= 0 ? 1 : -1; x = Math.abs(x);
+  const t = 1 / (1 + 0.3275911 * x);
+  const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+  return sign * y;
+}
+function mannWhitneyP(a, b) {
+  const n1 = a.length, n2 = b.length;
+  if (n1 < 3 || n2 < 3) return 1;
+  const combined = [...a.map(v => ({ v, g: 1 })), ...b.map(v => ({ v, g: 2 }))].sort((x, y) => x.v - y.v);
+  const N = n1 + n2;
+  let r1 = 0, tieSum = 0, i = 0;
+  while (i < N) {
+    let j = i;
+    while (j < N && Math.abs(combined[j].v - combined[i].v) < 1e-12) j++;
+    const t = j - i, avgRank = (i + 1 + j) / 2;
+    for (let k = i; k < j; k++) if (combined[k].g === 1) r1 += avgRank;
+    if (t > 1) tieSum += t * t * t - t;
+    i = j;
+  }
+  const u1 = r1 - (n1 * (n1 + 1)) / 2, mu = (n1 * n2) / 2;
+  const varU = (n1 * n2 / 12) * ((N + 1) - tieSum / (N * (N - 1)));
+  if (varU <= 0) return 1;
+  const z = (Math.abs(u1 - mu) - 0.5) / Math.sqrt(varU);
+  return Math.max(0, Math.min(1, 1 - erf(Math.max(0, z) / Math.SQRT2)));
+}
+function splitPValue(L, R) {
+  const props = C.hasA ? ['Rp', 'Rm', 'A'] : ['Rp', 'Rm'];
+  let minP = 1;
+  for (const prop of props) {
+    const a = L.map(r => r[prop]).filter(v => !isNaN(v)), b = R.map(r => r[prop]).filter(v => !isNaN(v));
+    const p = mannWhitneyP(a, b);
+    if (p < minP) minP = p;
+  }
+  return minP;
+}
+function formatSplit(feat, op, thr) {
+  if (feat === 'P_HJ') return `Thermal Soak P_HJ ${op} ${thr.toFixed(0)} (${op === '≤' ? 'Low thermal load [■]' : 'High thermal load [▲]'})`;
+  if (feat === 'DeltaT_Zn') return `Cool-to-Zinc ΔT (T_cool - T_zinc) ${op} ${thr.toFixed(1)} °C`;
+  if (feat === 'Theta_DP') return `Intercritical Austenite Θ ${op} ${(thr * 100).toFixed(0)}% (Ac1→Ac3)`;
+  if (feat === 'Bainite_Idx') return `Bainitic Hold Index (T_cool/√V) ${op} ${thr.toFixed(1)}`;
+  if (feat === 'Potentiel_HSM') return `HSM Cooling Potential ${op} ${thr.toFixed(2)}`;
+  const units = { T_recuit:' °C', T_cool:' °C', T_zinc:' °C', CT:' °C', TF7:' °C', V_galva:' m/min', SPM:'%', CR:'%', Th:' mm', Pos:' m' };
+  return `${feat} ${op} ${thr.toFixed(2)}${units[feat] || ''}`;
+}
+function simplifyRule(conds) {
+  const activeRows = curReg === 'All' ? data : data.filter(d => d.Regime === curReg);
+  const bounds = {}, order = [];
+  conds.forEach(c => {
+    const m = c.match(/^(.+?)\s*(≤|>)\s*(-?\d+(?:\.\d+)?)$/);
+    if (!m) return;
+    const [, feat, op, valStr] = m, val = parseFloat(valStr);
+    if (!bounds[feat]) { bounds[feat] = { min: -Infinity, max: Infinity }; order.push(feat); }
+    if (op === '≤') bounds[feat].max = Math.min(bounds[feat].max, val);
+    else bounds[feat].min = Math.max(bounds[feat].min, val);
+  });
+  return order.map(f => {
+    const { min, max } = bounds[f];
+    if (min > -Infinity && max < Infinity) return `${formatSplit(f, '>', min, activeRows)} AND ${formatSplit(f, '≤', max, activeRows)}`;
+    if (max < Infinity) return formatSplit(f, '≤', max, activeRows);
+    return formatSplit(f, '>', min, activeRows);
+  }).join(' AND ');
+}
+
+function buildTree(rows, feats, depth, conds, mode = 'status', minLeaf = C.leaf) {
+  const n = rows.length; if (!n) return null;
+  const okN = rows.filter(r => r.Statut === ST.OK).length;
+  const douxN = rows.filter(r => r.Statut === ST.DOUX).length;
+  const durN = rows.filter(r => r.Statut === ST.DUR).length;
+  const okRate = okN / n, pOK = Math.round(okRate * 100), pDoux = Math.round((douxN / n) * 100), pDur = Math.round((durN / n) * 100);
+  const counts = {}; Object.values(ST).forEach(s => { counts[s] = rows.filter(r => r.Statut === s).length; });
+  const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
+  const vals = mode !== 'status' ? rows.map(r => r[mode]).filter(v => !isNaN(v)) : [];
+  const meanVal = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : NaN;
+  const stdVal = vals.length > 1 ? Math.sqrt(vals.reduce((a, b) => a + (b - meanVal) ** 2, 0) / (vals.length - 1)) : 0;
+
+  const makeLeaf = () => {
+    const rule = simplifyRule(conds);
+    const leafObj = { leaf: true, n, okN, okRate, pOK, pDoux, pDur, top, mode, meanVal, stdVal, conds, rule };
+    curLeaves.push(leafObj);
+    return leafObj;
+  };
+
+  if (mode === 'status') {
+    const pure = okN === 0 || okN === n;
+    let best = { gain: 0, feat: null, thr: null, left: null, right: null, pVal: 1 };
+    if (depth < C.depth && !pure && n >= 2 * minLeaf) {
+      const g0 = gini(rows);
+      const usedFeats = new Set(conds.map(c => c.split(' ')[0]));
+      const hasPHJ = usedFeats.has('P_HJ'), hasTV = usedFeats.has('T_recuit') || usedFeats.has('V_galva');
+      feats.forEach(f => {
+        if (hasPHJ && (f === 'T_recuit' || f === 'V_galva')) return;
+        if (hasTV && f === 'P_HJ') return;
+        const pts = rows.filter(r => !isNaN(r[f])).sort((a, b) => a[f] - b[f]);
+        if (pts.length < 2 * minLeaf) return;
+        for (let i = minLeaf - 1; i < pts.length - minLeaf; i++) {
+          if (pts[i][f] === pts[i + 1][f]) continue;
+          const thr = 0.5 * (pts[i][f] + pts[i + 1][f]);
+          const L = rows.filter(r => !isNaN(r[f]) && r[f] <= thr), R = rows.filter(r => !isNaN(r[f]) && r[f] > thr);
+          if (L.length < minLeaf || R.length < minLeaf) continue;
+          const gain = g0 - (L.length / n) * gini(L) - (R.length / n) * gini(R);
+          if (gain > best.gain) best = { gain, feat: f, thr, left: L, right: R, pVal: splitPValue(L, R) };
+        }
+      });
+    }
+    const totN = (curReg === 'All' ? data.length : data.filter(d => d.Regime === curReg).length) || n;
+    const minGain = totN < 120 ? 0.018 : 0.012;
+    if (best.gain > minGain && best.pVal < 0.05) {
+      return {
+        leaf: false, n, okN, okRate, pOK, pDoux, pDur, top, mode, meanVal, stdVal, feat: best.feat, thr: best.thr, pVal: best.pVal, conds,
+        left: buildTree(best.left, feats, depth + 1, [...conds, `${best.feat} ≤ ${best.thr.toFixed(2)}`], mode, minLeaf),
+        right: buildTree(best.right, feats, depth + 1, [...conds, `${best.feat} > ${best.thr.toFixed(2)}`], mode, minLeaf)
+      };
+    }
+    return makeLeaf();
+  }
+
+  const mse = arr => { if (!arr.length) return 0; const m = arr.reduce((a, b) => a + b, 0) / arr.length; return arr.reduce((a, b) => a + (b - m) ** 2, 0) / arr.length; };
+  let best = { relGain: 0, feat: null, thr: null, left: null, right: null, pVal: 1 };
+  const v0 = mse(vals);
+  if (depth < C.depth && v0 > 1e-6 && n >= 2 * minLeaf) {
+    const usedFeats = new Set(conds.map(c => c.split(' ')[0]));
+    const hasPHJ = usedFeats.has('P_HJ'), hasTV = usedFeats.has('T_recuit') || usedFeats.has('V_galva');
+    feats.forEach(f => {
+      if (hasPHJ && (f === 'T_recuit' || f === 'V_galva')) return;
+      if (hasTV && f === 'P_HJ') return;
+      const pts = rows.filter(r => !isNaN(r[f])).sort((a, b) => a[f] - b[f]);
+      if (pts.length < 2 * minLeaf) return;
+      for (let i = minLeaf - 1; i < pts.length - minLeaf; i++) {
+        if (pts[i][f] === pts[i + 1][f]) continue;
+        const thr = 0.5 * (pts[i][f] + pts[i + 1][f]);
+        const L = rows.filter(r => !isNaN(r[f]) && r[f] <= thr), R = rows.filter(r => !isNaN(r[f]) && r[f] > thr);
+        if (L.length < minLeaf || R.length < minLeaf) continue;
+        const relGain = (v0 - (L.length / n) * mse(L.map(r => r[mode])) - (R.length / n) * mse(R.map(r => r[mode]))) / v0;
+        if (relGain > best.relGain) best = { relGain, feat: f, thr, left: L, right: R, pVal: mannWhitneyP(L.map(r => r[mode]), R.map(r => r[mode])) };
+      }
+    });
+  }
+  if (best.relGain > 0.08 && best.pVal < 0.05) {
+    return {
+      leaf: false, n, okN, okRate, pOK, pDoux, pDur, top, mode, meanVal, stdVal, feat: best.feat, thr: best.thr, pVal: best.pVal, conds,
+      left: buildTree(best.left, feats, depth + 1, [...conds, `${best.feat} ≤ ${best.thr.toFixed(2)}`], mode, minLeaf),
+      right: buildTree(best.right, feats, depth + 1, [...conds, `${best.feat} > ${best.thr.toFixed(2)}`], mode, minLeaf)
+    };
+  }
+  return makeLeaf();
+}
+
+function renderTreeHTML(node, tot, prefix = '', isLast = true, label = '', onBest = false, pStr = '', rows = []) {
+  const conn = label ? (isLast ? '└── ' : '├── ') : '';
+  const nextPref = label ? prefix + (isLast ? '    ' : '│   ') : '';
+  const unit = node.mode === 'A' ? '%' : 'MPa';
+  const metricTxt = (!node.mode || node.mode === 'status')
+    ? `Compliant: ${node.pOK}%`
+    : `${node.mode}: ${node.meanVal.toFixed(1)} ± ${node.stdVal.toFixed(1)} ${unit} (OK: ${node.pOK}%)`;
+  const style = onBest ? 'font-weight:700;color:#15803d;' : '';
+  if (node.feat) {
+    const childP = node.pVal !== undefined ? ` [MW p=${node.pVal < 0.001 ? '<0.001' : node.pVal.toFixed(3)}]` : '';
+    const rawHead = label
+      ? `${prefix}${conn}${label} (n = ${node.n} | ${metricTxt})${pStr}`
+      : `Root (n = ${node.n} | ${metricTxt} | Soft: ${node.pDoux}% | Hard: ${node.pDur}%)`;
+    return [
+      `<span style="${style}">${esc(rawHead)}</span>`,
+      renderTreeHTML(node.left, tot, nextPref, false, formatSplit(node.feat, '≤', node.thr, rows), onBest && node.bestSide === 'L', childP, rows),
+      renderTreeHTML(node.right, tot, nextPref, true, formatSplit(node.feat, '>', node.thr, rows), onBest && node.bestSide === 'R', childP, rows)
+    ].join('\n');
+  }
+  const pct = (100 * node.n / tot).toFixed(1), badge = onBest ? ' [BEST ROUTE]' : '';
+  const leafInfo = (!node.mode || node.mode === 'status')
+    ? `──► [${node.top}] n = ${node.n} (${pct}%) | OK: ${node.pOK}% | Soft: ${node.pDoux}% | Hard: ${node.pDur}%${pStr}${badge}`
+    : `──► ${metricTxt} | n = ${node.n} (${pct}%) | Soft: ${node.pDoux}% | Hard: ${node.pDur}%${pStr}${badge}`;
+  return `<span style="${style}">${esc(label ? `${prefix}${conn}${label}  ${leafInfo}` : `All Coils  ${leafInfo}`)}</span>`;
+}
+
+function collectThresholds(node, xk, yk, out = { x: [], y: [] }) {
+  if (!node || !node.feat) return out;
+  if (node.feat === xk) out.x.push({ thr: node.thr, label: `${xk} ≤ ${node.thr.toFixed(2)}` });
+  if (node.feat === yk) out.y.push({ thr: node.thr, label: `${yk} ≤ ${node.thr.toFixed(2)}` });
+  collectThresholds(node.left, xk, yk, out); collectThresholds(node.right, xk, yk, out);
+  return out;
+}
+function findPHJSplit(node, conds = []) {
+  if (!node || !node.feat) return null;
+  if (node.feat === 'P_HJ') return { thr: node.thr, conds };
+  return findPHJSplit(node.left, [...conds, { f: node.feat, op: '≤', thr: node.thr }])
+      || findPHJSplit(node.right, [...conds, { f: node.feat, op: '>', thr: node.thr }]);
+}
+
+function updateScatter() {
+  const xk = $('xSel').value, yk = $('ySel').value;
+  if (!xk || !yk) return;
+  const rows = (curReg === 'All' ? data : data.filter(d => d.Regime === curReg)).filter(d => !isNaN(d[xk]) && !isNaN(d[yk]));
+  const phjSplit = findPHJSplit(currentTree);
+  const getShape = d => {
+    if (!phjSplit || isNaN(d.P_HJ)) return 'circle';
+    const matchParent = phjSplit.conds.every(c => !isNaN(d[c.f]) && (c.op === '≤' ? d[c.f] <= c.thr : d[c.f] > c.thr));
+    if (!matchParent) return 'circle';
+    return d.P_HJ <= phjSplit.thr ? 'square' : 'triangle-up';
+  };
+  const mode = $('targetMode') ? $('targetMode').value : 'status', traces = [];
+  if (mode !== 'status') {
+    const valid = rows.filter(d => !isNaN(d[mode])), vals = valid.map(d => d[mode]);
+    const vMin = vals.length ? Math.min(...vals) : 0, vMax = vals.length ? Math.max(...vals) : 1;
+    const target = mode === 'Rp' ? C.rp : (mode === 'Rm' ? C.rm : C.a);
+    const tNorm = (!isNaN(target) && vMax > vMin) ? Math.max(0.05, Math.min(0.85, (target - vMin) / (vMax - vMin))) : 0.35;
+    traces.push({
+      x: valid.map(d => d[xk]), y: valid.map(d => d[yk]), customdata: valid.map(d => data.indexOf(d)),
+      mode: 'markers', type: 'scatter', name: mode,
+      marker: {
+        size: 11, color: vals,
+        colorscale: [[0.0,'#1e3a8a'],[Math.max(0.01,tNorm-0.02),'#0284c7'],[tNorm,'#16a34a'],[Math.min(0.95,tNorm+(1-tNorm)*0.45),'#f59e0b'],[1.0,'#dc2626']],
+        showscale: true, colorbar: { title: mode === 'A' ? 'A (%)' : `${mode} (MPa)`, thickness: 14 },
+        line: { color: valid.map(d => d.Statut === ST.OK ? '#ffffff' : '#111827'), width: valid.map(d => d.Statut === ST.OK ? 0.6 : 1.5) }
+      },
+      text: valid.map(d => `${d.CoilID ? 'Coil ' + d.CoilID + '<br>' : ''}<b>${mode}: ${d[mode]} ${mode === 'A' ? '%' : 'MPa'}</b> (${d.Statut})<br>Rp ${d.Rp} | Rm ${d.Rm}${isNaN(d.A) ? '' : ' | A ' + d.A + '%'}<br>Th ${d.Th} | CT ${d.CT}`)
+    });
+  } else {
+    Object.values(ST).forEach(st => {
+      const p = rows.filter(d => d.Statut === st);
+      traces.push({ x: [null], y: [null], mode: 'markers', type: 'scatter', name: `${st} (${p.length})`, legendgroup: st, marker: { color: COLORS[st], symbol: 'circle', size: 9 } });
+      traces.push({
+        x: p.map(d => d[xk]), y: p.map(d => d[yk]), customdata: p.map(d => data.indexOf(d)),
+        mode: 'markers', type: 'scatter', name: `${st} (${p.length})`, legendgroup: st, showlegend: false,
+        marker: { color: COLORS[st], symbol: p.map(getShape), size: p.map(d => getShape(d) === 'circle' ? 8 : 10), line: { color: '#0f172a', width: p.map(d => getShape(d) === 'circle' ? 0 : 1) }, opacity: 0.88 },
+        text: p.map(d => `${d.CoilID ? 'Coil ' + d.CoilID + '<br>' : ''}Rp ${d.Rp} | Rm ${d.Rm}${isNaN(d.A) ? '' : ' | A ' + d.A + '%'}<br>Th ${d.Th} | CT ${d.CT}${C.route === 'HSM' ? '' : ` | CR ${d.CR} | T ${d.T_recuit} | V ${d.V_galva}`}`)
+      });
+    });
+  }
+  if (selectedIdxs.length > 0) {
+    const validSels = selectedIdxs.map((idx, rank) => ({ idx, rank: rank + 1, d: data[idx] })).filter(o => o.d && (curReg === 'All' || o.d.Regime === curReg) && !isNaN(o.d[xk]) && !isNaN(o.d[yk]));
+    if (validSels.length > 0) {
+      traces.unshift({
+        x: validSels.map(o => o.d[xk]), y: validSels.map(o => o.d[yk]), mode: 'markers+text', type: 'scatter',
+        name: `Selected (${validSels.length}/5)`, text: validSels.map(o => `#${o.rank}${o.d.CoilID ? ' ' + o.d.CoilID : ''}`),
+        textposition: 'top center', textfont: { size: 11.5, color: '#0f172a', family: 'sans-serif' },
+        marker: { symbol: 'circle-open', color: '#0f172a', size: 20, line: { width: 2.5 } }, hoverinfo: 'none'
+      });
+    }
+  }
+  const activeThrs = collectThresholds(currentTree, xk, yk), shapes = [], annotations = [];
+  if (phjSplit) {
+    const parentTxt = phjSplit.conds.map(c => `${c.f} ${c.op} ${c.thr.toFixed(2)}`).join(' & ');
+    annotations.push({ x: 0.01, xref: 'paper', y: 0.99, yref: 'paper', text: `■ / ▲ Split: P_HJ ≤ ${phjSplit.thr.toFixed(0)}${parentTxt ? ' (' + parentTxt + ')' : ''}`, showarrow: false, xanchor: 'left', yanchor: 'top', bgcolor: 'rgba(255,255,255,0.85)', font: { size: 11, color: '#0f172a' } });
+  }
+  activeThrs.x.forEach(item => {
+    shapes.push({ type: 'line', x0: item.thr, x1: item.thr, y0: 0, y1: 1, yref: 'paper', line: { color: '#0f172a', width: 2, dash: 'dash' } });
+    annotations.push({ x: item.thr, y: 1, yref: 'paper', text: item.label, showarrow: false, yanchor: 'bottom', font: { size: 11, color: '#0f172a' } });
+  });
+  activeThrs.y.forEach(item => {
+    shapes.push({ type: 'line', x0: 0, x1: 1, xref: 'paper', y0: item.thr, y1: item.thr, line: { color: '#0f172a', width: 2, dash: 'dot' } });
+    annotations.push({ x: 0.99, xref: 'paper', y: item.thr, text: item.label, showarrow: false, xanchor: 'right', yanchor: 'bottom', bgcolor: 'rgba(255,255,255,0.85)', font: { size: 11, color: '#0f172a' } });
+  });
+  Plotly.newPlot('scatterPlot', traces, { margin: { t: 58, l: 55, r: 95, b: 50 }, xaxis: { title: xk }, yaxis: { title: yk }, legend: { orientation: 'h', y: 1.15, x: 0 }, shapes, annotations, hovermode: 'closest' }).then(gd => {
+    gd.on('plotly_click', ev => {
+      const pt = ev?.points?.find(p => p.customdata !== undefined && p.customdata !== null);
+      if (!pt) return;
+      const idx = Number(pt.customdata); if (Number.isNaN(idx)) return;
+      const pos = selectedIdxs.indexOf(idx);
+      if (pos !== -1) selectedIdxs.splice(pos, 1);
+      else { if (selectedIdxs.length >= 5) selectedIdxs.shift(); selectedIdxs.push(idx); }
+      const lastIdx = selectedIdxs.length ? selectedIdxs[selectedIdxs.length - 1] : null;
+      $('coilSel').value = lastIdx !== null ? String(lastIdx) : '';
+      if (lastIdx !== null) fillFromCoil(true); else updateScatter();
+    });
+  });
+}
+
+function fillFromCoil(fromPlot) {
+  const idx = $('coilSel').value;
+  if (fromPlot !== true) {
+    if (idx === '') selectedIdxs = [];
+    else { const nIdx = +idx; if (!selectedIdxs.includes(nIdx)) { if (selectedIdxs.length >= 5) selectedIdxs.shift(); selectedIdxs.push(nIdx); } }
+    updateScatter();
+  }
+  if (idx === '') return;
+  const d = data[+idx], set = (id, v) => $(id).value = isNaN(v) ? '' : v;
+  set('s_Th', d.Th); set('s_CR', d.CR); set('s_CT', d.CT); set('s_Vrot', d.V_rot);
+  set('s_C', d.C); set('s_Mn', d.Mn); set('s_Nb', d.Nb); set('s_Ti', d.Ti); set('s_N', d.N);
+  set('s_Pos', d.Pos); set('s_TF7', d.TF7); set('s_Si', d.Si); set('s_Cr', d.Cr); set('s_Mo', d.Mo); set('s_B', d.B);
+  ['s_T', 's_V', 's_SPM', 's_Tcool', 's_Tzinc'].forEach(id => $(id).value = '');
+}
+
+function solve(A, b) {
+  const n = b.length, M = A.map((r,i) => [...r, b[i]]);
+  for (let i = 0; i < n; i++) {
+    let mx = i; for (let r = i+1; r < n; r++) if (Math.abs(M[r][i]) > Math.abs(M[mx][i])) mx = r;
+    [M[i], M[mx]] = [M[mx], M[i]]; if (Math.abs(M[i][i]) < 1e-12) return null;
+    for (let r = i+1; r < n; r++) { const f = M[r][i]/M[i][i]; for (let c = i; c <= n; c++) M[r][c] -= f*M[i][c]; }
+  }
+  const x = Array(n).fill(0);
+  for (let i = n-1; i >= 0; i--) { let s = M[i][n]; for (let c = i+1; c < n; c++) s -= M[i][c]*x[c]; x[i] = s/M[i][i]; }
+  return x;
+}
+function getKnots(tr, f) {
+  const k = {};
+  if (f.includes('T_recuit')) { const a = tr.map(d => d.T_recuit); k.T = [quant(a, .33), quant(a, .67)]; }
+  if (f.includes('CT')) { const a = tr.map(d => d.CT); k.CT = [quant(a, .33), quant(a, .67)]; }
+  return k;
+}
+function vec(r, f, q, knots = {}) {
+  const v = f.map(c => r[c]);
+  if (q === 1) {
+    if (f.includes('T_recuit')) {
+      v.push(r.T_recuit**2);
+      if (f.includes('CT')) v.push(r.T_recuit * r.CT);
+      if (f.includes('V_galva')) v.push(r.T_recuit * r.V_galva);
+      if (f.includes('CR')) v.push(r.T_recuit * r.CR);
+    } else if (f.includes('CT')) { v.push(r.CT**2); if (f.includes('V_rot')) v.push(r.CT * r.V_rot); }
+  } else if (q === 2) {
+    if (f.includes('T_recuit') && knots.T) {
+      v.push(Math.max(0, r.T_recuit - knots.T[0])**2, Math.max(0, r.T_recuit - knots.T[1])**2);
+      if (f.includes('CT')) v.push(r.T_recuit * r.CT);
+      if (f.includes('V_galva')) v.push(r.T_recuit * r.V_galva);
+      if (f.includes('CR')) v.push(r.T_recuit * r.CR);
+      if (f.includes('C_eq')) v.push(r.T_recuit * r.C_eq);
+    } else if (f.includes('CT') && knots.CT) {
+      v.push(Math.max(0, r.CT - knots.CT[0])**2, Math.max(0, r.CT - knots.CT[1])**2);
+      if (f.includes('V_rot')) v.push(r.CT * r.V_rot);
+      if (f.includes('C_eq')) v.push(r.CT * r.C_eq);
+    }
+  }
+  return v;
+}
+function invMat(M) { const n = M.length; return Array.from({length:n}, (_,j) => { const e = Array(n).fill(0); e[j] = 1; return solve(M, e); }); }
+function fitModel(tr, f, q, yk, lam = 5e-2) {
+  const knots = getKnots(tr, f), X = tr.map(r => vec(r, f, q, knots)), p = X[0].length, n = X.length;
+  const mu = Array.from({length:p}, (_,j) => X.reduce((a,r) => a+r[j], 0)/n);
+  const sd = Array.from({length:p}, (_,j) => Math.sqrt(X.reduce((a,r) => a+(r[j]-mu[j])**2, 0)/n) || 1);
+  const Z = X.map(r => [1, ...r.map((v,j) => (v-mu[j])/sd[j])]);
+  const A = Array.from({length:p+1}, (_,i) => Array.from({length:p+1}, (_,j) => Z.reduce((a,r) => a+r[i]*r[j], 0) + (i===j && i>0 ? lam : 0)));
+  const b = Array.from({length:p+1}, (_,i) => Z.reduce((a,r,k) => a+r[i]*tr[k][yk], 0));
+  const w = solve(A, b);
+  return w ? {w, mu, sd, f, q, knots, invA: invMat(A)} : null;
+}
+function pred(m, row) { const x = vec(row, m.f, m.q, m.knots); return m.w[0] + x.reduce((a,v,j) => a + m.w[j+1]*(v-m.mu[j])/m.sd[j], 0); }
+function uncFactor(m, row) {
+  if (!m || !m.invA) return 1;
+  const x = vec(row, m.f, m.q, m.knots), z = [1, ...x.map((v,j) => (v - m.mu[j]) / m.sd[j])];
+  let lev = 0;
+  for (let i = 0; i < z.length; i++) { if (!m.invA[i]) return 1; for (let j = 0; j < z.length; j++) if (m.invA[j]) lev += z[i] * m.invA[j][i] * z[j]; }
+  return Math.sqrt(1 + Math.max(0, lev));
+}
+function cvRes(tr, f, q, ys, lam = 5e-2) {
+  const g = tr.map((r,i) => r.CoilID || 'i'+i), u = [...new Set(g)], K = Math.min(5, u.length), res = Array(tr.length);
+  for (let k = 0; k < K; k++) {
+    const val = new Set(u.filter((_,i) => i % K === k)), tIn = tr.filter((_,i) => !val.has(g[i]));
+    const ms = ys.map(y => fitModel(tIn, f, q, y, lam)); if (ms.some(m => !m)) return null;
+    tr.forEach((r,i) => { if (val.has(g[i])) res[i] = ys.map((y,t) => r[y] - pred(ms[t], r)); });
+  }
+  return res;
+}
+function cvScore(res, tr, ys) {
+  return ys.reduce((s,y,t) => {
+    const m = tr.reduce((a,r) => a+r[y], 0)/tr.length, v = tr.reduce((a,r) => a+(r[y]-m)**2, 0)/tr.length || 1;
+    return s + res.reduce((a,r) => a+r[t]**2, 0)/res.length/v;
+  }, 0);
+}
+function chol(S) {
+  const n = S.length, L = Array.from({length:n}, () => Array(n).fill(0));
+  for (let i = 0; i < n; i++) for (let j = 0; j <= i; j++) {
+    let s = S[i][j]; for (let k = 0; k < j; k++) s -= L[i][k]*L[j][k];
+    L[i][j] = i === j ? Math.sqrt(Math.max(s, 1e-6)) : s/L[j][j];
+  }
+  return L;
+}
+function makeDraws(L, N = 2500) {
+  let s = 1234567; const rnd = () => (s = (s*16807)%2147483647)/2147483647;
+  const g = () => Math.sqrt(-2*Math.log(rnd()))*Math.cos(2*Math.PI*rnd()), d = L.length;
+  return Array.from({length:N}, () => { const z = Array.from({length:d}, g); return L.map(r => r.reduce((a,v,j) => a+v*z[j], 0)); });
+}
+
+function simulate() {
+  const out = $('simOut'); out.style.display = 'block'; $('simTab').innerHTML = ''; $('simProfile').innerHTML = '';
+  if (!data.length) { out.innerText = 'Please run the analysis first.'; return; }
+  const isHSM = C.route === 'HSM', v = id => parseFloat($(id).value);
+  const inp = {Th:v('s_Th'), CR:v('s_CR'), CT:v('s_CT'), V_rot:v('s_Vrot'), T_recuit:v('s_T'), V_galva:v('s_V'), SPM:v('s_SPM'), T_cool:v('s_Tcool'), T_zinc:v('s_Tzinc'), C:v('s_C'), Mn:v('s_Mn'), Si:v('s_Si'), Cr:v('s_Cr'), Mo:v('s_Mo'), B:v('s_B'), Nb:v('s_Nb'), Ti:v('s_Ti'), N:v('s_N'), Pos:v('s_Pos'), TF7:v('s_TF7')};
+  if (isNaN(inp.Th) || isNaN(inp.CT) || (!isHSM && isNaN(inp.CR))) { out.innerText = isHSM ? 'Please enter Th and CT.' : 'Please enter Th, %CR and CT.'; return; }
+  inp.Nb_eff = ![inp.Nb,inp.N,inp.Ti].some(isNaN) ? inp.Nb - Math.max(0, 6.64*(inp.N - 0.292*inp.Ti)) : NaN;
+  inp.C_eq = ![inp.C,inp.Mn].some(isNaN) ? ((C.grade === 'AHSS' || C.grade === 'HYBRID') ? inp.C + (inp.Mn + (inp.Si||0))/6 + ((inp.Cr||0) + (inp.Mo||0))/5 + 5*(inp.B||0) : inp.C + inp.Mn/6) : NaN;
+  inp.Potentiel_HSM = !isNaN(inp.V_rot) && inp.CT > 400 ? inp.V_rot/(inp.CT-400) : NaN;
+  inp.P_HJ = (!isNaN(inp.T_recuit) && !isNaN(inp.V_galva) && inp.V_galva > 0) ? calcPHJ(inp.T_recuit, inp.V_galva, C.soakLen) : NaN;
+  inp.DeltaT_Zn = (!isNaN(inp.T_cool) && !isNaN(inp.T_zinc) && inp.T_zinc > 0) ? inp.T_cool - inp.T_zinc : NaN;
+  if ((C.grade === 'AHSS' || C.grade === 'HYBRID') && ![inp.C, inp.Mn, inp.T_recuit].some(isNaN)) {
+    const ac1 = 723 - 10.7 * inp.Mn + 29.1 * (inp.Si || 0) + 16.9 * (inp.Cr || 0);
+    const ac3 = 910 - 203 * Math.sqrt(Math.max(0, inp.C)) + 44.7 * (inp.Si || 0) - 11 * inp.Mn + 31.5 * (inp.Mo || 0);
+    inp.Theta_DP = ac3 > ac1 + 10 ? (inp.T_recuit - ac1) / (ac3 - ac1) : NaN;
+  }
+  inp.Bainite_Idx = (C.grade === 'HYBRID' && !isNaN(inp.T_cool) && !isNaN(inp.V_galva) && inp.V_galva > 0) ? inp.T_cool / Math.sqrt(inp.V_galva) : NaN;
+
+  const reg = regime(inp.Th);
+  let pool = data.filter(d => d.Regime === reg), note = '';
+  if (pool.length < 40) { pool = data; note = `⚠️ Regime ${reg}: < 40 tests, calibrated across all thicknesses.\n`; }
+  const cov = c => pool.filter(d => !isNaN(d[c])).length / pool.length;
+  const candFeats = isHSM ? ['CT','V_rot','Th','Nb_eff','C_eq','Pos','TF7'] : ['T_recuit','V_galva','SPM','T_cool','T_zinc','CT','V_rot','CR','Th','Nb_eff','C_eq','Pos','TF7'];
+  const optCols = ['T_recuit', 'V_galva', 'SPM', 'T_cool'];
+  const f = candFeats.filter(c => (!isHSM && optCols.includes(c)) ? cov(c) >= .8 : !isNaN(inp[c]) && cov(c) >= .8);
+
+  let tr = pool.filter(d => f.every(c => !isNaN(d[c]))), useA = C.hasA;
+  if (useA) { const t2 = tr.filter(d => !isNaN(d.A)); if (t2.length >= 30 && t2.length >= .5*tr.length) tr = t2; else useA = false; }
+  if (tr.length < 30) { out.innerText = 'Insufficient data (< 30 complete tests).'; return; }
+  const ys = useA ? ['Rp','Rm','A'] : ['Rp','Rm'];
+
+  const lams = [0.01, 0.05, 0.2, 0.5, 1.5, 5.0], cands = [];
+  for (const q of [0, 1, 2]) for (const lam of lams) { const R = cvRes(tr, f, q, ys, lam); if (R) cands.push({q, lam, R, sc: cvScore(R, tr, ys)}); }
+  if (!cands.length) { out.innerText = 'Calibration failed (collinearity).'; return; }
+  const bestByQ = [0, 1, 2].map(q => cands.filter(c => c.q === q).sort((a,b) => a.sc - b.sc)[0]).filter(Boolean);
+  let bestC = bestByQ[0];
+  for (let i = 1; i < bestByQ.length; i++) if (bestByQ[i].sc < bestC.sc - 0.015) bestC = bestByQ[i];
+  const q = bestC.q, bestLam = bestC.lam, R = bestC.R;
+  const modName = `${q === 2 ? 'piecewise spline + interactions' : q === 1 ? 'quadratic + interactions' : 'linear'} (λ=${bestLam})`;
+  const ms = ys.map(y => fitModel(tr, f, q, y, bestLam));
+  const sdv = ys.map((_,t) => Math.sqrt(R.reduce((a,r) => a+r[t]**2, 0)/R.length));
+  const r2 = ys.map((y,t) => { const m = tr.reduce((a,r) => a+r[y], 0)/tr.length; return 1 - R.reduce((a,r) => a+r[t]**2, 0)/tr.reduce((a,r) => a+(r[y]-m)**2, 0); });
+  const S = ys.map((_,i) => ys.map((_,j) => R.reduce((a,r) => a+r[i]*r[j], 0)/R.length));
+  const E = makeDraws(chol(S)), corr = S[0][1]/Math.sqrt(S[0][0]*S[1][1]);
+
+  const pOk = (p, row) => {
+    const k = row ? uncFactor(ms[0], row) : 1;
+    let c = 0;
+    for (const e of E) {
+      const rp = p[0] + k * e[0];
+      const rm = Math.max(rp, p[1] + k * e[1]);
+      const aOk = !useA || (p[2] + k * e[2] > C.a);
+      if (rp >= C.rp && rm <= C.rm && aOk) c++;
+    }
+    return c / E.length;
+  };
+  const predAll = row => ms.map(m => pred(m, row));
+  let t = note + `Route: ${isHSM ? 'Hot Rolling only' : 'Annealing / Galva'} | Grade: ${C.grade} | Regime ${reg} | dir. ${C.dir} | ${tr.length} tests | ${modName} model\n`;
+  t += `Features: ${f.join(', ')}\n`;
+  t += `Out-of-sample R² (coil-grouped CV): ` + ys.map((y,i) => `${y} ${r2[i].toFixed(2)} (±${sdv[i].toFixed(1)})`).join(' | ') + ` | Rp-Rm residual corr. ${corr.toFixed(2)}\n${'-'.repeat(60)}\n`;
+
+  let slopeConflict = false;
+  if (!isHSM && f.includes('T_recuit')) {
+    const tvAll = tr.map(d => d.T_recuit), tLo = quant(tvAll, 0.25), tHi = quant(tvAll, 0.75);
+    if (tHi - tLo >= 15) {
+      const pLowT = predAll({...inp, T_recuit: tLo})[1], pHighT = predAll({...inp, T_recuit: tHi})[1];
+      if ((C.grade === 'HSLA' || C.grade === 'CMN') && pHighT > pLowT + 8) {
+        slopeConflict = true;
+        t += `⚠️ PHYSICS AUDIT DISCREPANCY: Model shows Rm increasing (+${(pHighT - pLowT).toFixed(0)} MPa) from ${tLo.toFixed(0)}°C to ${tHi.toFixed(0)}°C (contrary to standard softening). Check sensor drift or campaign covariation.\n`;
+      } else if ((C.grade === 'AHSS' || C.grade === 'HYBRID') && pHighT < pLowT - 8) {
+        slopeConflict = true;
+        t += `⚠️ PHYSICS AUDIT DISCREPANCY: Model shows Rm decreasing (${(pHighT - pLowT).toFixed(0)} MPa) from ${tLo.toFixed(0)}°C to ${tHi.toFixed(0)}°C (contrary to expected hardening). Check cooling rate or covariation.\n`;
+      }
+    }
+  }
+  if (!isHSM && f.includes('SPM')) {
+    const svAll = tr.map(d => d.SPM), sLo = quant(svAll, 0.20), sHi = quant(svAll, 0.80);
+    if (sHi - sLo >= 0.4) {
+      const pLowSPM = predAll({...inp, SPM: sLo})[1], pHighSPM = predAll({...inp, SPM: sHi})[1];
+      if (pHighSPM < pLowSPM - 8) {
+        t += `⚠️ SPM OPERATOR-BIAS AUDIT: Model predicts lower Rm (${(pHighSPM - pLowSPM).toFixed(0)} MPa) at ${sHi.toFixed(2)}% vs ${sLo.toFixed(2)}% SPM (historical operator compensation, not causality).\n`;
+      }
+    }
+  }
+
+  if (isHSM) {
+    const p = predAll(inp), po = pOk(p, inp), kUnc = uncFactor(ms[0], inp), sdvAdj = sdv.map(s => s * kUnc);
+    t += `HOT-ROLLED PREDICTION (CT = ${inp.CT} °C):\n`;
+    t += `Predicted: Rp ${p[0].toFixed(0)} (±${sdvAdj[0].toFixed(1)}) MPa | Rm ${p[1].toFixed(0)} (±${sdvAdj[1].toFixed(1)}) MPa${useA ? ` | A ${p[2].toFixed(1)} (±${sdvAdj[2].toFixed(1)}) %` : ''}\n`;
+    t += `Uncertainty factor (distance to historical range): ×${kUnc.toFixed(2)}${kUnc > 1.25 ? ' ⚠️ EXTRAPOLATION' : ''}\n`;
+    t += `Joint compliance probability: ${(po*100).toFixed(0)} %\n`;
+    const cts = [-20, -10, 0, 10, 20].map(d => inp.CT + d);
+    let h = `<b>Sensitivity to Coiling Temperature CT</b><table><tr style="background:#f1f5f9"><th>Metric \\ CT</th>${cts.map(x => `<th>${x} °C</th>`).join('')}</tr><tr><td><b>Prediction</b></td>`;
+    cts.forEach(ct => {
+      const r = {...inp, CT:ct}, pc = predAll(r), poc = pOk(pc, r), bg = poc >= .8 ? '#dcfce7' : poc >= .5 ? '#fef9c3' : '#fee2e2';
+      h += `<td style="background:${bg};${ct === inp.CT ? 'border:3px solid #16a34a' : ''}"><b>Rp ${pc[0].toFixed(0)}</b> | Rm ${pc[1].toFixed(0)}${useA ? ' | A ' + pc[2].toFixed(1) : ''}<br><small>Conf. ${(poc*100).toFixed(0)}%</small></td>`;
+    });
+    $('simTab').innerHTML = h + `</tr></table><div style="font-size:.78em;color:#64748b;margin-top:4px">Green ≥ 80% | Yellow 50–80% | Red &lt; 50% | thick border: entered CT</div>`;
+  } else {
+    const tv = tr.map(d => d.T_recuit), tHistMin = Math.floor(quant(tv, .05)), tHistMax = Math.ceil(quant(tv, .95));
+    const tFixed = !isNaN(inp.T_recuit), tMin = tFixed ? inp.T_recuit : tHistMin, tMax = tFixed ? inp.T_recuit : tHistMax;
+    const tStep = Math.max(1, Math.round((tMax - tMin) / 20));
+    const useV = f.includes('V_galva'), vFixed = useV && !isNaN(inp.V_galva);
+    let vGrid = [NaN], vMin = NaN, vMax = NaN;
+    if (vFixed) vGrid = [inp.V_galva];
+    else if (useV) { const vs = tr.map(d => d.V_galva); vMin = quant(vs, .05); vMax = quant(vs, .95); vGrid = Array.from({length:8}, (_,i) => vMin + (vMax - vMin) * i / 7); }
+    const useSPM = f.includes('SPM'), spmFixed = useSPM && !isNaN(inp.SPM);
+    let spmGrid = [NaN];
+    if (spmFixed) spmGrid = [inp.SPM];
+    else if (useSPM) { const spms = tr.map(d => d.SPM), sLo = Math.max(0.95, quant(spms, .10)), sHi = Math.min(1.70, quant(spms, .90)); spmGrid = sHi > sLo ? [sLo, (sLo + sHi)/2, sHi] : [quant(spms, .50)]; }
+    const useTc = f.includes('T_cool'), tcFixed = useTc && !isNaN(inp.T_cool);
+    let tcGrid = [NaN];
+    if (tcFixed) tcGrid = [inp.T_cool];
+    else if (useTc) { const tcs = tr.map(d => d.T_cool), cLo = Math.max(450, quant(tcs, .10)), cHi = Math.min(478, quant(tcs, .90)); tcGrid = cHi > cLo ? [cLo, (cLo + cHi)/2, cHi] : [Math.min(475, quant(tcs, .50))]; }
+
+    const grid = [];
+    for (let temp = tMin; temp <= tMax; temp += tStep) for (const vg of vGrid) for (const spm of spmGrid) for (const tc of tcGrid) {
+      const r = {...inp, T_recuit: temp, V_galva: vg, SPM: spm, T_cool: tc};
+      if (!isNaN(vg) && vg > 0) r.P_HJ = calcPHJ(temp, vg, C.soakLen);
+      if (!isNaN(tc) && !isNaN(r.T_zinc) && r.T_zinc > 0) r.DeltaT_Zn = tc - r.T_zinc;
+      if ((C.grade === 'AHSS' || C.grade === 'HYBRID') && ![r.C, r.Mn].some(isNaN)) {
+        const ac1 = 723 - 10.7 * r.Mn + 29.1 * (r.Si || 0) + 16.9 * (r.Cr || 0);
+        const ac3 = 910 - 203 * Math.sqrt(Math.max(0, r.C)) + 44.7 * (r.Si || 0) - 11 * r.Mn + 31.5 * (r.Mo || 0);
+        r.Theta_DP = ac3 > ac1 + 10 ? (temp - ac1) / (ac3 - ac1) : NaN;
+      }
+      if (C.grade === 'HYBRID' && !isNaN(tc) && !isNaN(vg) && vg > 0) r.Bainite_Idx = tc / Math.sqrt(vg);
+      const p = predAll(r), baseOk = pOk(p, r);
+      const softPenalty = (slopeConflict && !tFixed && Math.abs(temp - quant(tv, 0.5)) > (tMax - tMin) * 0.25) ? 0.02 : 0;
+      grid.push({t: temp, v: vg, spm, tc, r, p, pOk: baseOk, scoreOk: Math.max(0, baseOk - softPenalty)});
+    }
+
+    const maxScore = Math.max(...grid.map(g => g.scoreOk)), plat = grid.filter(g => g.scoreOk >= maxScore - .01);
+    const tMed = quant(plat.map(g => g.t), .5), vMed = vGrid.length > 1 ? quant(plat.map(g => g.v), .5) : NaN;
+    const spmMed = spmGrid.length > 1 ? quant(plat.map(g => g.spm), .5) : NaN, tcMed = tcGrid.length > 1 ? quant(plat.map(g => g.tc), .5) : NaN;
+    const dist = g => Math.abs(g.t - tMed) / Math.max(1, tMax - tMin) + (vGrid.length > 1 ? Math.abs(g.v - vMed) / Math.max(1, vMax - vMin) : 0) + (spmGrid.length > 1 ? Math.abs(g.spm - spmMed) / 0.5 : 0) + (tcGrid.length > 1 ? Math.abs(g.tc - tcMed) / 20 : 0);
+    const best = plat.reduce((a, b) => dist(b) < dist(a) ? b : a);
+    const kUnc = uncFactor(ms[0], best.r), sdvAdj = sdv.map(s => s * kUnc);
+
+    let spStr = `SETPOINT T_anneal = ${best.t} °C${tFixed ? ' (fixed)' : ''}`;
+    if (useV) spStr += ` | Speed = ${best.v.toFixed(0)} m/min${vFixed ? ' (fixed)' : ''}`;
+    if (useTc) spStr += ` | T_cool = ${best.tc.toFixed(0)} °C${tcFixed ? ' (fixed)' : ''}`;
+    if (useSPM) spStr += ` | SPM = ${best.spm.toFixed(2)}%${spmFixed ? ' (fixed)' : ''}`;
+    t += spStr + '\n';
+    t += `Predicted: Rp ${best.p[0].toFixed(0)} (±${sdvAdj[0].toFixed(1)}) | Rm ${best.p[1].toFixed(0)} (±${sdvAdj[1].toFixed(1)})${useA ? ` | A ${best.p[2].toFixed(1)} (±${sdvAdj[2].toFixed(1)}) %` : ''}\n`;
+    t += `Uncertainty factor (distance to historical range): ×${kUnc.toFixed(2)}${kUnc > 1.25 ? ' ⚠️ EXTRAPOLATION' : ''}\n`;
+    t += `Joint compliance probability: ${(best.pOk * 100).toFixed(0)} %\n`;
+    if (maxScore < .95) t += `⚠️ No setpoint reaches 95% compliance: coil at risk.\n`;
+
+    if (f.includes('Pos')) {
+      const posVals = pool.map(d => d.Pos).filter(x => !isNaN(x));
+      const pLow = posVals.length >= 10 ? Math.round(quant(posVals, 0.10)) : 50, pMid = posVals.length >= 10 ? Math.round(quant(posVals, 0.50)) : 800, pHigh = posVals.length >= 10 ? Math.round(quant(posVals, 0.90)) : 1550;
+      const pMinEx = posVals.length >= 10 ? quant(posVals, 0.025) : -Infinity, pMaxEx = posVals.length >= 10 ? quant(posVals, 0.975) : Infinity;
+      const zones = [{lbl:`Head (~${pLow} m)`, pos:pLow}, {lbl:`Body (~${pMid} m)`, pos:pMid}, {lbl:`Tail (~${pHigh} m)`, pos:pHigh}];
+      const prof = zones.map(z => {
+        const rz = {...best.r, Pos: z.pos}, rawP = predAll(rz);
+        const p = [Math.max(0, rawP[0]), Math.max(0, rawP[1]), ...(useA ? [Math.max(0, Math.min(80, rawP[2]))] : [])];
+        const po = pOk(rawP, rz), ext = (z.pos < pMinEx || z.pos > pMaxEx) ? ' ⚠️' : '';
+        return {lbl: z.lbl + ext, p, po: Math.round(po * 100)};
+      });
+      const minZone = prof.reduce((m, c) => c.po < m.po ? c : m);
+      t += `⚠️ FIXED-SETPOINT LENGTH CHECK: Across coil length under this fixed setting, ${minZone.lbl} is the limiting section (${minZone.po}% compliance).\n`;
+      let ph = `<b>Fixed-Setpoint Robustness Across Coil Length</b><table><tr style="background:#f1f5f9"><th>Coil Section</th><th>Predicted Rp</th><th>Predicted Rm</th>${useA ? '<th>Predicted A%</th>' : ''}<th>Compliance Prob.</th></tr>`;
+      prof.forEach(z => { const bg = z.po >= 80 ? '#dcfce7' : z.po >= 50 ? '#fef9c3' : '#fee2e2'; ph += `<tr style="background:${bg}"><td><b>${z.lbl}</b></td><td>${z.p[0].toFixed(0)} MPa</td><td>${z.p[1].toFixed(0)} MPa</td>${useA ? `<td>${z.p[2].toFixed(1)} %</td>` : ''}<td><b>${z.po}%</b></td></tr>`; });
+      $('simProfile').innerHTML = ph + `</table>`;
+    }
+
+    const ts = Array.from({length:5}, (_,i) => best.t - 4 + 2 * i);
+    const sp = vGrid.length > 1 ? [...new Set([Math.round(vMin), Math.round(best.v), Math.round(vMax)])].sort((a,b) => a - b) : [vGrid[0]];
+    let h = `<b>Sensitivity Grid (at recommended T_cool${useTc ? '=' + best.tc.toFixed(0) + '°C' : ''} & SPM${useSPM ? '=' + best.spm.toFixed(2) + '%' : ''})</b><table><tr style="background:#f1f5f9"><th>Speed \\ T</th>${ts.map(x => `<th>${x} °C</th>`).join('')}</tr>`;
+    sp.forEach(vg => {
+      h += `<tr><td><b>${isNaN(vg) ? 'Standard' : 'V = ' + vg}</b></td>`;
+      ts.forEach(x => {
+        const rs = {...best.r, T_recuit: x, V_galva: vg}, p = predAll(rs), po = pOk(p, rs), bg = po >= .8 ? '#dcfce7' : po >= .5 ? '#fef9c3' : '#fee2e2';
+        const isB = x === best.t && (isNaN(vg) || Math.abs(vg - best.v) < 1);
+        h += `<td style="background:${bg};${isB ? 'border:3px solid #16a34a' : ''}"><b>Rp ${p[0].toFixed(0)}</b> | Rm ${p[1].toFixed(0)}${useA ? ' | A ' + p[2].toFixed(1) : ''}<br><small>Conf. ${(po * 100).toFixed(0)}%</small></td>`;
+      });
+      h += '</tr>';
+    });
+    $('simTab').innerHTML = h + `</table><div style="font-size:.78em;color:#64748b;margin-top:4px">Green ≥ 80% | Yellow 50–80% | Red &lt; 50% | thick border: recommended setpoint</div>`;
+  }
+
+  const avgR2 = r2.reduce((a,b) => a+b, 0) / r2.length;
+  if (avgR2 < 0.35 || r2.some(x => x < .3)) t += `⚠️ NON-COMPLACENT R² AUDIT (avg R² = ${avgR2.toFixed(2)}): Line setpoints explain less than 35% of property variance; unexplained scatter (±${sdv[0].toFixed(0)} MPa) dominates.\n`;
+
+  if (!isNaN(inp.Potentiel_HSM)) {
+    const hv = pool.map(d => d.Potentiel_HSM).filter(x => !isNaN(x));
+    if (hv.length >= 20) {
+      const lo = isNaN(C.hlo) ? quant(hv, .2) : C.hlo, hi = isNaN(C.hhi) ? quant(hv, .8) : C.hhi;
+      const pct = Math.round(hv.filter(x => x <= inp.Potentiel_HSM).length / hv.length * 100);
+      t += `ℹ️ HSM Potential = ${inp.Potentiel_HSM.toFixed(3)} (percentile ${pct} of regime ${reg}; thresholds ${lo.toFixed(2)} / ${hi.toFixed(2)}${isNaN(C.hlo) && isNaN(C.hhi) ? ' auto' : ''}): `;
+      if (C.grade === 'HSLA') t += inp.Potentiel_HSM >= hi ? `high → strong Nb precipitation hardening expected.\n` : inp.Potentiel_HSM <= lo ? `low → advanced precipitation during coiling, higher risk of low Rp.\n` : `intermediate.\n`;
+      else if (C.grade === 'CMN') t += inp.Potentiel_HSM >= hi ? `high → fast ROT cooling / low CT: ferrite grain refinement.\n` : inp.Potentiel_HSM <= lo ? `low → high CT / slow cooling: ferrite grain coarsening.\n` : `intermediate.\n`;
+      else t += inp.Potentiel_HSM >= hi ? `high → higher bainitic/martensitic fraction upon coiling.\n` : inp.Potentiel_HSM <= lo ? `low → more ferritic microstructure upon coiling.\n` : `intermediate.\n`;
+    } else t += `ℹ️ HSM Potential = ${inp.Potentiel_HSM.toFixed(3)} (insufficient historical data to benchmark).\n`;
+  }
+  const outside = (isHSM ? ['Th','CT','V_rot','Nb_eff','C_eq'] : ['Th','CR','CT','V_rot','SPM','T_cool','T_zinc','Nb_eff','C_eq']).filter(c => !isNaN(inp[c])).filter(c => {
+    const a = pool.map(d => d[c]).filter(x => !isNaN(x)); return a.length > 20 && (inp[c] < quant(a, .025) || inp[c] > quant(a, .975));
+  });
+  if (outside.length) t += `⚠️ Outside historical range (2.5–97.5%): ${outside.join(', ')} → extrapolation.\n`;
+  t += `ℹ️ Model also reflects past operator practices (correlation, not causality): validate on line.\n`;
+  if (C.grade === 'AHSS' && ![inp.C, inp.Mn].some(isNaN)) {
+    const ac1 = 723 - 10.7*inp.Mn + 29.1*(inp.Si||0) + 16.9*(inp.Cr||0);
+    const ac3 = 910 - 203*Math.sqrt(Math.max(0, inp.C)) + 44.7*(inp.Si||0) - 11*inp.Mn + 31.5*(inp.Mo||0);
+    t += `ℹ️ Estimated critical temperatures: Ac1 ≈ ${ac1.toFixed(0)} °C | Ac3 ≈ ${ac3.toFixed(0)} °C (intercritical window for Dual Phase).\n`;
+  }
+
+  const lines = t.split('\n').filter(l => l.trim() && !l.startsWith('---'));
+  const tech = [], warns = [], infos = [];
+  let title = isHSM ? 'Hot-Rolled Mechanical Prediction' : 'Recommended Operating Setpoint';
+  let mainVal = isHSM ? `Coiling Temp CT = ${inp.CT} °C` : '';
+  let predLine = '', compLine = '';
+  lines.forEach(l => {
+    if (l.startsWith('SETPOINT ')) mainVal = l.replace('SETPOINT ', '');
+    else if (l.startsWith('Predicted:')) predLine = l.replace('Predicted: ', '');
+    else if (l.startsWith('Joint compliance probability:')) compLine = l.replace('Joint compliance probability: ', '').trim();
+    else if (l.startsWith('⚠️')) warns.push(l.replace(/^⚠️\s*/, ''));
+    else if (l.startsWith('ℹ️')) infos.push(l.replace(/^ℹ️\s*/, ''));
+    else if (!l.startsWith('HOT-ROLLED')) tech.push(l);
+  });
+
+  const compNum = parseInt(compLine, 10) || 0;
+  const badgeBg = compNum >= 80 ? '#16a34a' : compNum >= 50 ? '#d97706' : '#dc2626';
+  const cardsHTML = predLine.split('|').map(s => s.trim()).map(p => {
+    const m = p.match(/^(Rp|Rm|A)\s+([\d.]+)\s+\(±([\d.]+)\)\s*(MPa|%)?$/);
+    if (!m) return `<div class="sim-card"><div class="sim-card-val">${esc(p)}</div></div>`;
+    const [, prop, val, err, rawUnit] = m, unit = rawUnit || (prop === 'A' ? '%' : 'MPa'), vNum = parseFloat(val);
+    const lbl = prop === 'Rp' ? 'Yield Strength (Rp)' : prop === 'Rm' ? 'Tensile Strength (Rm)' : 'Elongation (A)';
+    const ok = prop === 'Rp' ? vNum >= C.rp : prop === 'Rm' ? vNum <= C.rm : vNum > C.a;
+    const spec = prop === 'Rp' ? `≥ ${C.rp} MPa` : prop === 'Rm' ? `≤ ${C.rm} MPa` : `> ${C.a} %`;
+    return `<div class="sim-card"><div class="sim-card-lbl">${lbl}</div><div class="sim-card-val">${val} <span class="sim-card-sub">±${err} ${unit}</span></div><div class="sim-card-spec" style="color:${ok ? '#15803d' : '#b91c1c'}">${ok ? '✓' : '✗'} Spec: ${spec}</div></div>`;
+  }).join('');
+
+  out.innerHTML = `<div class="sim-wrap">
+    <div class="sim-hero"><div><div class="sim-hero-title">${esc(title)}</div><div class="sim-hero-val">${esc(mainVal)}</div></div><div class="sim-badge" style="background:${badgeBg}">Compliance: ${esc(compLine)}</div></div>
+    <div class="sim-cards">${cardsHTML}</div>
+    <div class="sim-alerts">
+      ${warns.map(w => `<div class="sim-alert sim-alert-warn">⚠️ ${esc(w)}</div>`).join('')}
+      ${infos.map(i => `<div class="sim-alert sim-alert-info">ℹ️ ${esc(i)}</div>`).join('')}
+    </div>
+    <details class="sim-details"><summary>Model &amp; Calibration Details (click to expand)</summary><pre>${esc(tech.join('\n'))}</pre></details>
+  </div>`;
+}
+
+toggleRoute();
+</script>
+</body>
+</html>
