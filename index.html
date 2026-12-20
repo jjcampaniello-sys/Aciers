@@ -251,6 +251,15 @@ function parseSheet() {
   $('mappingCard').classList.remove('hidden');
 }
 
+function completenessScore(it) {
+  let sc = 0;
+  for (const f of FIELDS) {
+    if (f.id === 'Dir' || f.id === 'CoilID') { if (it[f.id]) sc += 1; }
+    else if (!isNaN(it[f.id])) sc += 1;
+  }
+  return sc;
+}
+
 function runAnalysis() {
   for (const f of FIELDS.filter(x => x.req)) if (!$('map_'+f.id).value) return alert('Required column: ' + f.label);
   try { const m = {}; FIELDS.forEach(f => m[f.id] = $('map_'+f.id).value); localStorage.setItem('hsla_mapping', JSON.stringify(m)); } catch(e) {}
@@ -265,9 +274,8 @@ function runAnalysis() {
   };
   const reqIds = C.route === 'HSM' ? ['Rp','Rm','Th','CT'] : ['Rp','Rm','Th','CR','CT','T_recuit','V_galva'];
   const dirMapped = !!$('map_Dir').value;
-  all = [];
-  const seenKeys = new Set();
-  let dupCount = 0;
+  const dedupMap = new Map();
+  let dupCount = 0, preDedupCount = 0;
 
   raw.forEach(row => {
     const it = {};
@@ -279,12 +287,7 @@ function runAnalysis() {
     });
     if (reqIds.some(id => isNaN(it[id]))) return;
     if (dirMapped && it.Dir !== C.dir) return;
-    if (it.CoilID) {
-      const posKey = isNaN(it.Pos) ? 'NA' : Math.round(it.Pos);
-      const uKey = `${it.CoilID}_${it.Dir}_${posKey}`;
-      if (seenKeys.has(uKey)) { dupCount++; return; }
-      seenKeys.add(uKey);
-    }
+    preDedupCount++;
 
     const doux = it.Rp < C.rp, dur = it.Rm > C.rm, duct = !isNaN(it.A) && it.A <= C.a;
     const n = doux + dur + duct;
@@ -310,17 +313,38 @@ function runAnalysis() {
       const ac3 = 910 - 203 * Math.sqrt(Math.max(0, it.C)) + 44.7 * (it.Si || 0) - 11 * it.Mn + 31.5 * (it.Mo || 0);
       if (ac3 > ac1 + 10) it.Theta_DP = (it.T_recuit - ac1) / (ac3 - ac1);
     }
-
     it.Regime = regime(it.Th);
-    all.push(it);
+
+    if (it.CoilID) {
+      const fmt = v => (isNaN(v) ? 'NA' : Number(v).toFixed(1));
+      const procSig = [fmt(it.Th), fmt(it.CR), fmt(it.CT), fmt(it.T_recuit), fmt(it.V_galva), fmt(it.SPM), fmt(it.T_cool)].join('|');
+      const mechSig = `${fmt(it.Rp)}|${fmt(it.Rm)}|${fmt(it.A)}`;
+      const uKey = !isNaN(it.Pos)
+        ? `${it.CoilID}_${it.Dir}_P${Math.round(it.Pos)}_${procSig}`
+        : `${it.CoilID}_${it.Dir}_NA_${procSig}_${mechSig}`;
+      if (dedupMap.has(uKey)) {
+        dupCount++;
+        const prev = dedupMap.get(uKey);
+        if (completenessScore(it) >= completenessScore(prev)) dedupMap.set(uKey, it);
+        return;
+      }
+      dedupMap.set(uKey, it);
+    } else {
+      dedupMap.set(`__row_${preDedupCount}`, it);
+    }
   });
+
+  all = Array.from(dedupMap.values());
   data = all;
   C.hasA = data.some(d => !isNaN(d.A));
   if (!data.length) return alert('No valid rows found for this direction and route.');
   const auditLines = [];
   if (!isNaN(C.soakLen)) auditLines.push(`ℹ️ Soak zone length: ${C.soakLen} m (active for P_HJ soak time).`);
   else auditLines.push(`⚪ Soak zone length: not set (P_HJ uses normalized speed proxy).`);
-  if (dupCount > 0) auditLines.push(`ℹ️ Deduplication: ${dupCount} duplicate re-test rows removed (same CoilID, direction, and position) to prevent rejection inflation.`);
+  if (dupCount > 0) {
+    const pctDup = preDedupCount ? Math.round((dupCount / preDedupCount) * 100) : 0;
+    auditLines.push(`ℹ️ Deduplication: ${dupCount}/${preDedupCount} (${pctDup}%) duplicate rows removed (adaptive CoilID/Dir/Pos/process signature; most complete kept).`);
+  }
   [
     {id:'V_rot', label:'HSM ROT Cooling Rate'},
     {id:'T_cool', label:'Post-Cooling Temp'},
@@ -1103,42 +1127,4 @@ function simulate() {
 
   const lines = t.split('\n').filter(l => l.trim() && !l.startsWith('---'));
   const tech = [], warns = [], infos = [];
-  let title = isHSM ? 'Hot-Rolled Mechanical Prediction' : 'Recommended Operating Setpoint';
-  let mainVal = isHSM ? `Coiling Temp CT = ${inp.CT} °C` : '';
-  let predLine = '', compLine = '';
-  lines.forEach(l => {
-    if (l.startsWith('SETPOINT ')) mainVal = l.replace('SETPOINT ', '');
-    else if (l.startsWith('Predicted:')) predLine = l.replace('Predicted: ', '');
-    else if (l.startsWith('Joint compliance probability:')) compLine = l.replace('Joint compliance probability: ', '').trim();
-    else if (l.startsWith('⚠️')) warns.push(l.replace(/^⚠️\s*/, ''));
-    else if (l.startsWith('ℹ️')) infos.push(l.replace(/^ℹ️\s*/, ''));
-    else if (!l.startsWith('HOT-ROLLED')) tech.push(l);
-  });
-
-  const compNum = parseInt(compLine, 10) || 0;
-  const badgeBg = compNum >= 80 ? '#16a34a' : compNum >= 50 ? '#d97706' : '#dc2626';
-  const cardsHTML = predLine.split('|').map(s => s.trim()).map(p => {
-    const m = p.match(/^(Rp|Rm|A)\s+([\d.]+)\s+\(±([\d.]+)\)\s*(MPa|%)?$/);
-    if (!m) return `<div class="sim-card"><div class="sim-card-val">${esc(p)}</div></div>`;
-    const [, prop, val, err, rawUnit] = m, unit = rawUnit || (prop === 'A' ? '%' : 'MPa'), vNum = parseFloat(val);
-    const lbl = prop === 'Rp' ? 'Yield Strength (Rp)' : prop === 'Rm' ? 'Tensile Strength (Rm)' : 'Elongation (A)';
-    const ok = prop === 'Rp' ? vNum >= C.rp : prop === 'Rm' ? vNum <= C.rm : vNum > C.a;
-    const spec = prop === 'Rp' ? `≥ ${C.rp} MPa` : prop === 'Rm' ? `≤ ${C.rm} MPa` : `> ${C.a} %`;
-    return `<div class="sim-card"><div class="sim-card-lbl">${lbl}</div><div class="sim-card-val">${val} <span class="sim-card-sub">±${err} ${unit}</span></div><div class="sim-card-spec" style="color:${ok ? '#15803d' : '#b91c1c'}">${ok ? '✓' : '✗'} Spec: ${spec}</div></div>`;
-  }).join('');
-
-  out.innerHTML = `<div class="sim-wrap">
-    <div class="sim-hero"><div><div class="sim-hero-title">${esc(title)}</div><div class="sim-hero-val">${esc(mainVal)}</div></div><div class="sim-badge" style="background:${badgeBg}">Compliance: ${esc(compLine)}</div></div>
-    <div class="sim-cards">${cardsHTML}</div>
-    <div class="sim-alerts">
-      ${warns.map(w => `<div class="sim-alert sim-alert-warn">⚠️ ${esc(w)}</div>`).join('')}
-      ${infos.map(i => `<div class="sim-alert sim-alert-info">ℹ️ ${esc(i)}</div>`).join('')}
-    </div>
-    <details class="sim-details"><summary>Model &amp; Calibration Details (click to expand)</summary><pre>${esc(tech.join('\n'))}</pre></details>
-  </div>`;
-}
-
-toggleRoute();
-</script>
-</body>
-</html>
+  let title = isHSM ? 'Hot-Rolled Mechanical Prediction' : 'Recommended Operating
