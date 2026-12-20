@@ -226,6 +226,8 @@ const quant = (a, q) => { const s = [...a].sort((x,y) => x-y), i = (s.length-1)*
 const soakHours = (speed, soakLen) => (!isNaN(soakLen) && soakLen > 0) ? soakLen / (60 * speed) : (60 / speed) / 60;
 const calcPHJ = (temp, speed, soakLen) => (temp + 273.15) * (20 + Math.log10(Math.max(1e-4, soakHours(speed, soakLen))));
 // Andrews critical temperatures (single source of truth). e = object with C, Mn, Si, Cr, Mo (wt%).
+// 95% Wilson lower bound of a proportion (used to rank leaves without favouring tiny ones).
+const wilsonLo = (k, n) => { if (!n) return 0; const z = 1.96, p = k / n, d = 1 + z * z / n; return (p + z * z / (2 * n) - z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / d; };
 const acTemps = e => {
   const Si = e.Si || 0, Cr = e.Cr || 0, Mo = e.Mo || 0;
   return {
@@ -513,7 +515,7 @@ function updateRegime() {
   const tot = validRows.length || 1;
   const banner = $('bestPathBanner');
   const sortFn = mode === 'status'
-    ? (a, b) => (b.okRate - a.okRate) || (b.n - a.n)
+    ? (a, b) => (b.okLo - a.okLo) || (b.n - a.n)
     : (mode === 'Rm' ? (a, b) => (a.meanVal - b.meanVal) || (b.n - a.n) : (a, b) => (b.meanVal - a.meanVal) || (b.n - a.n));
   if (tree) {
     markBestPath(tree, sortFn);
@@ -582,7 +584,7 @@ function splitPValue(L, R) {
     const p = mannWhitneyP(a, b);
     if (p < minP) minP = p;
   }
-  return minP;
+  return Math.min(1, minP * props.length);   // Bonferroni over Rp/Rm/A
 }
 function formatSplit(feat, op, thr) {
   if (feat === 'P_HJ') return `Thermal Soak P_HJ ${op} ${thr.toFixed(0)} (${op === '≤' ? 'Low thermal load [■]' : 'High thermal load [▲]'})`;
@@ -665,7 +667,7 @@ function buildTree(rows, feats, depth, conds, mode = 'status', minLeaf = C.leaf)
   const cnt = st => rows.filter(r => r.Statut === st).length;
   const okN = cnt(ST.OK), pct = k => Math.round((cnt(k) / n) * 100);
   const okRate = okN / n;
-  const stats = { n, okN, okRate, pOK: Math.round(okRate * 100), pDoux: pct(ST.DOUX), pDur: pct(ST.DUR), pDuct: pct(ST.DUCT), pMult: pct(ST.MULT) };
+  const stats = { n, okN, okRate, okLo: wilsonLo(okN, n), pOK: Math.round(okRate * 100), pDoux: pct(ST.DOUX), pDur: pct(ST.DUR), pDuct: pct(ST.DUCT), pMult: pct(ST.MULT) };
   stats.top = CLS.map(st => [st, cnt(st)]).sort((a, b) => b[1] - a[1])[0][0];
   const vals = mode !== 'status' ? rows.map(r => r[mode]).filter(v => !isNaN(v)) : [];
   stats.mode = mode;
@@ -685,9 +687,10 @@ function buildTree(rows, feats, depth, conds, mode = 'status', minLeaf = C.leaf)
     const totN = (curReg === 'All' ? data.length : data.filter(d => d.Regime === curReg).length) || n;
     minScore = totN < 120 ? 0.018 : 0.012;
   }
-  if (!best || !(best.score > minScore) || !(best.pVal < 0.05)) return makeLeaf();
+  const pAdj = best ? Math.min(1, best.pVal * feats.length) : 1;   // Bonferroni over tested features
+  if (!best || !(best.score > minScore) || !(pAdj < 0.05)) return makeLeaf();
   return {
-    leaf: false, ...stats, feat: best.feat, thr: best.thr, pVal: best.pVal, conds,
+    leaf: false, ...stats, feat: best.feat, thr: best.thr, pVal: pAdj, conds,
     left: buildTree(best.left, feats, depth + 1, [...conds, `${best.feat} ≤ ${best.thr.toFixed(2)}`], mode, minLeaf),
     right: buildTree(best.right, feats, depth + 1, [...conds, `${best.feat} > ${best.thr.toFixed(2)}`], mode, minLeaf)
   };
@@ -702,7 +705,7 @@ function renderTreeHTML(node, tot, prefix = '', isLast = true, label = '', onBes
     : `${node.mode}: ${node.meanVal.toFixed(1)} ± ${node.stdVal.toFixed(1)} ${unit} (OK: ${node.pOK}%)`;
   const style = onBest ? 'font-weight:700;color:#15803d;' : '';
   if (node.feat) {
-    const childP = node.pVal !== undefined ? ` [MW p=${node.pVal < 0.001 ? '<0.001' : node.pVal.toFixed(3)}]` : '';
+    const childP = node.pVal !== undefined ? ` [MW p(adj)=${node.pVal < 0.001 ? '<0.001' : node.pVal.toFixed(3)}]` : '';
     const rawHead = label
       ? `${prefix}${conn}${label} (n = ${node.n} | ${metricTxt})${pStr}`
       : `Root (n = ${node.n} | ${metricTxt} | Soft: ${node.pDoux}% | Hard: ${node.pDur}% | Duct: ${node.pDuct}%)`;
@@ -904,18 +907,10 @@ function cvScore(res, tr, ys) {
     return s + res.reduce((a,r) => a+r[t]**2, 0)/res.length/v;
   }, 0);
 }
-function chol(S) {
-  const n = S.length, L = Array.from({length:n}, () => Array(n).fill(0));
-  for (let i = 0; i < n; i++) for (let j = 0; j <= i; j++) {
-    let s = S[i][j]; for (let k = 0; k < j; k++) s -= L[i][k]*L[j][k];
-    L[i][j] = i === j ? Math.sqrt(Math.max(s, 1e-6)) : s/L[j][j];
-  }
-  return L;
-}
-function makeDraws(L, N = 2500) {
-  let s = 1234567; const rnd = () => (s = (s*16807)%2147483647)/2147483647;
-  const g = () => Math.sqrt(-2*Math.log(rnd()))*Math.cos(2*Math.PI*rnd()), d = L.length;
-  return Array.from({length:N}, () => { const z = Array.from({length:d}, g); return L.map(r => r.reduce((a,v,j) => a+v*z[j], 0)); });
+// Bootstrap of the CV residual vectors (keeps real tails and the Rp/Rm/A correlation).
+function makeBoot(R, N = 2500) {
+  let s = 1234567; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  return Array.from({ length: N }, () => R[Math.floor(rnd() * R.length)].slice());
 }
 
 function simulate() {
@@ -960,7 +955,7 @@ function simulate() {
   const sdv = ys.map((_,t) => Math.sqrt(R.reduce((a,r) => a+r[t]**2, 0)/R.length));
   const r2 = ys.map((y,t) => { const m = tr.reduce((a,r) => a+r[y], 0)/tr.length; return 1 - R.reduce((a,r) => a+r[t]**2, 0)/tr.reduce((a,r) => a+(r[y]-m)**2, 0); });
   const S = ys.map((_,i) => ys.map((_,j) => R.reduce((a,r) => a+r[i]*r[j], 0)/R.length));
-  const E = makeDraws(chol(S)), corr = S[0][1]/Math.sqrt(S[0][0]*S[1][1]);
+  const E = makeBoot(R), corr = S[0][1]/Math.sqrt(S[0][0]*S[1][1]);
 
   const pOk = (p, row) => {
     const k = row ? uncFactor(ms[0], row) : 1;
@@ -1010,7 +1005,7 @@ function simulate() {
     t += `HOT-ROLLED PREDICTION (CT = ${inp.CT} °C):\n`;
     t += `Predicted: Rp ${p[0].toFixed(0)} (±${sdvAdj[0].toFixed(1)}) MPa | Rm ${p[1].toFixed(0)} (±${sdvAdj[1].toFixed(1)}) MPa${useA ? ` | A ${p[2].toFixed(1)} (±${sdvAdj[2].toFixed(1)}) %` : ''}\n`;
     t += `Uncertainty factor (distance to historical range): ×${kUnc.toFixed(2)}${kUnc > 1.25 ? ' ⚠️ EXTRAPOLATION' : ''}\n`;
-    t += `Joint compliance probability: ${(po*100).toFixed(0)} %\n`;
+    t += `Joint compliance probability: ${Math.max(0, po * 100 - 5).toFixed(0)} % (conservative: raw − 5 pts)\n`;
     const cts = [-20, -10, 0, 10, 20].map(d => inp.CT + d);
     let h = `<b>Sensitivity to Coiling Temperature CT</b><table><tr style="background:#f1f5f9"><th>Metric \\ CT</th>${cts.map(x => `<th>${x} °C</th>`).join('')}</tr><tr><td><b>Prediction</b></td>`;
     cts.forEach(ct => {
@@ -1047,9 +1042,13 @@ function simulate() {
       if (C.grade === 'HYBRID' && !isNaN(tc) && !isNaN(vg) && vg > 0) r.Bainite_Idx = tc / Math.sqrt(vg);
       const p = predAll(r), baseOk = pOk(p, r);
       const softPenalty = (slopeConflict && !tFixed && Math.abs(temp - quant(tv, 0.5)) > (tMax - tMin) * 0.25) ? 0.02 : 0;
-      grid.push({t: temp, v: vg, spm, tc, r, p, pOk: baseOk, scoreOk: Math.max(0, baseOk - softPenalty)});
+      grid.push({t: temp, v: vg, spm, tc, r, p, pOk: baseOk, pen: softPenalty, scoreOk: Math.max(0, baseOk - softPenalty)});
     }
 
+    // Score = mean compliance over the point and its neighbours in T (same V, SPM, T_cool): favours robust setpoints.
+    const grp = new Map();
+    grid.forEach(g => { const k = `${g.v}|${g.spm}|${g.tc}`; if (!grp.has(k)) grp.set(k, []); grp.get(k).push(g); });
+    grp.forEach(a => a.forEach((g, i) => { const nb = [a[i - 1], g, a[i + 1]].filter(Boolean); g.scoreOk = Math.max(0, nb.reduce((sum, x) => sum + x.pOk, 0) / nb.length - g.pen); }));
     const maxScore = Math.max(...grid.map(g => g.scoreOk)), plat = grid.filter(g => g.scoreOk >= maxScore - .01);
     const tMed = quant(plat.map(g => g.t), .5), vMed = vGrid.length > 1 ? quant(plat.map(g => g.v), .5) : NaN;
     const spmMed = spmGrid.length > 1 ? quant(plat.map(g => g.spm), .5) : NaN, tcMed = tcGrid.length > 1 ? quant(plat.map(g => g.tc), .5) : NaN;
@@ -1064,7 +1063,7 @@ function simulate() {
     t += spStr + '\n';
     t += `Predicted: Rp ${best.p[0].toFixed(0)} (±${sdvAdj[0].toFixed(1)}) | Rm ${best.p[1].toFixed(0)} (±${sdvAdj[1].toFixed(1)})${useA ? ` | A ${best.p[2].toFixed(1)} (±${sdvAdj[2].toFixed(1)}) %` : ''}\n`;
     t += `Uncertainty factor (distance to historical range): ×${kUnc.toFixed(2)}${kUnc > 1.25 ? ' ⚠️ EXTRAPOLATION' : ''}\n`;
-    t += `Joint compliance probability: ${(best.pOk * 100).toFixed(0)} %\n`;
+    t += `Joint compliance probability: ${Math.max(0, best.pOk * 100 - 5).toFixed(0)} % (conservative: raw − 5 pts)\n`;
     if (maxScore < .95) t += `⚠️ No setpoint reaches 95% compliance: coil at risk.\n`;
 
     if (f.includes('Pos')) {
