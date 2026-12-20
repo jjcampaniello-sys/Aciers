@@ -275,18 +275,21 @@ function runAnalysis() {
   const reqIds = C.route === 'HSM' ? ['Rp','Rm','Th','CT'] : ['Rp','Rm','Th','CR','CT','T_recuit','V_galva'];
   const dirMapped = !!$('map_Dir').value;
   const dedupMap = new Map();
-  let dupCount = 0, preDedupCount = 0;
+  let dupCount = 0, preDedupCount = 0, skipReq = 0, skipDir = 0;
 
   raw.forEach(row => {
     const it = {};
     FIELDS.forEach(f => {
       const col = $('map_'+f.id).value;
-      if (f.id === 'Dir') it.Dir = col ? String(row[col]).trim().toUpperCase() : '';
-      else if (f.id === 'CoilID') it.CoilID = col ? String(row[col]).trim() : '';
-      else it[f.id] = col ? parseFloat(String(row[col]).replace(',', '.')) : NaN;
+      if (f.id === 'Dir') it.Dir = col ? String(row[col] ?? '').trim().toUpperCase() : '';
+      else if (f.id === 'CoilID') it.CoilID = col ? String(row[col] ?? '').trim() : '';
+      else {
+        const rawVal = col ? String(row[col] ?? '').replace(/\s+/g, '').replace(',', '.') : '';
+        it[f.id] = rawVal === '' ? NaN : parseFloat(rawVal);
+      }
     });
-    if (reqIds.some(id => isNaN(it[id]))) return;
-    if (dirMapped && it.Dir !== C.dir) return;
+    if (reqIds.some(id => isNaN(it[id]))) { skipReq++; return; }
+    if (dirMapped && it.Dir !== C.dir) { skipDir++; return; }
     preDedupCount++;
 
     const doux = it.Rp < C.rp, dur = it.Rm > C.rm, duct = !isNaN(it.A) && it.A <= C.a;
@@ -337,8 +340,10 @@ function runAnalysis() {
   all = Array.from(dedupMap.values());
   data = all;
   C.hasA = data.some(d => !isNaN(d.A));
-  if (!data.length) return alert('No valid rows found for this direction and route.');
+  if (!data.length) return alert(`0 valid rows (skipped: ${skipReq} missing/NaN required fields, ${skipDir} direction != ${C.dir}).`);
+
   const auditLines = [];
+  auditLines.push(`ℹ️ Filtering: ${data.length} retained (skipped: ${skipReq} missing/NaN required, ${skipDir} direction != ${C.dir}).`);
   if (!isNaN(C.soakLen)) auditLines.push(`ℹ️ Soak zone length: ${C.soakLen} m (active for P_HJ soak time).`);
   else auditLines.push(`⚪ Soak zone length: not set (P_HJ uses normalized speed proxy).`);
   if (dupCount > 0) {
@@ -1127,4 +1132,42 @@ function simulate() {
 
   const lines = t.split('\n').filter(l => l.trim() && !l.startsWith('---'));
   const tech = [], warns = [], infos = [];
-  let title = isHSM ? 'Hot-Rolled Mechanical Prediction' : 'Recommended Operating
+  let title = isHSM ? 'Hot-Rolled Mechanical Prediction' : 'Recommended Operating Setpoint';
+  let mainVal = isHSM ? `Coiling Temp CT = ${inp.CT} °C` : '';
+  let predLine = '', compLine = '';
+  lines.forEach(l => {
+    if (l.startsWith('SETPOINT ')) mainVal = l.replace('SETPOINT ', '');
+    else if (l.startsWith('Predicted:')) predLine = l.replace('Predicted: ', '');
+    else if (l.startsWith('Joint compliance probability:')) compLine = l.replace('Joint compliance probability: ', '').trim();
+    else if (l.startsWith('⚠️')) warns.push(l.replace(/^⚠️\s*/, ''));
+    else if (l.startsWith('ℹ️')) infos.push(l.replace(/^ℹ️\s*/, ''));
+    else if (!l.startsWith('HOT-ROLLED')) tech.push(l);
+  });
+
+  const compNum = parseInt(compLine, 10) || 0;
+  const badgeBg = compNum >= 80 ? '#16a34a' : compNum >= 50 ? '#d97706' : '#dc2626';
+  const cardsHTML = predLine.split('|').map(s => s.trim()).map(p => {
+    const m = p.match(/^(Rp|Rm|A)\s+([\d.]+)\s+\(±([\d.]+)\)\s*(MPa|%)?$/);
+    if (!m) return `<div class="sim-card"><div class="sim-card-val">${esc(p)}</div></div>`;
+    const [, prop, val, err, rawUnit] = m, unit = rawUnit || (prop === 'A' ? '%' : 'MPa'), vNum = parseFloat(val);
+    const lbl = prop === 'Rp' ? 'Yield Strength (Rp)' : prop === 'Rm' ? 'Tensile Strength (Rm)' : 'Elongation (A)';
+    const ok = prop === 'Rp' ? vNum >= C.rp : prop === 'Rm' ? vNum <= C.rm : vNum > C.a;
+    const spec = prop === 'Rp' ? `≥ ${C.rp} MPa` : prop === 'Rm' ? `≤ ${C.rm} MPa` : `> ${C.a} %`;
+    return `<div class="sim-card"><div class="sim-card-lbl">${lbl}</div><div class="sim-card-val">${val} <span class="sim-card-sub">±${err} ${unit}</span></div><div class="sim-card-spec" style="color:${ok ? '#15803d' : '#b91c1c'}">${ok ? '✓' : '✗'} Spec: ${spec}</div></div>`;
+  }).join('');
+
+  out.innerHTML = `<div class="sim-wrap">
+    <div class="sim-hero"><div><div class="sim-hero-title">${esc(title)}</div><div class="sim-hero-val">${esc(mainVal)}</div></div><div class="sim-badge" style="background:${badgeBg}">Compliance: ${esc(compLine)}</div></div>
+    <div class="sim-cards">${cardsHTML}</div>
+    <div class="sim-alerts">
+      ${warns.map(w => `<div class="sim-alert sim-alert-warn">⚠️ ${esc(w)}</div>`).join('')}
+      ${infos.map(i => `<div class="sim-alert sim-alert-info">ℹ️ ${esc(i)}</div>`).join('')}
+    </div>
+    <details class="sim-details"><summary>Model &amp; Calibration Details (click to expand)</summary><pre>${esc(tech.join('\n'))}</pre></details>
+  </div>`;
+}
+
+toggleRoute();
+</script>
+</body>
+</html>
