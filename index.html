@@ -151,6 +151,7 @@
     <p style="font-size:13.5px;color:#475569">Model calibrated on the entered coil's thickness regime with the selected test direction.</p>
     <label><strong>Load a coil from file:</strong></label>
     <select id="coilSel" onchange="fillFromCoil()" style="max-width:300px"><option value="">-- Manual entry --</option></select>
+    <div id="selBar" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
     <div class="grid" style="margin-top:10px">
       <div><label>Thickness Th (mm) *:</label><input type="number" id="s_Th" step="0.01" value="1.55"></div>
       <div id="grp_CR"><label>Cold Reduction %CR *:</label><input type="number" id="s_CR" step="0.1" value="56.5"></div>
@@ -736,7 +737,25 @@ function findPHJSplit(node, conds = []) {
       || findPHJSplit(node.right, [...conds, { f: node.feat, op: '>', thr: node.thr }]);
 }
 
+function renderSelBar() {
+  const bar = $('selBar'); if (!bar) return;
+  bar.innerHTML = selectedIdxs.map((idx, k) => {
+    const d = data[idx] || {};
+    const lbl = `${d.CoilID || 'Coil ' + (idx + 1)}${isNaN(d.Pos) ? '' : ' @' + Math.round(d.Pos) + ' m'}`;
+    return `<span onclick="removeSel(${idx})" title="Click to deselect" style="background:#e2e8f0;border-radius:999px;padding:3px 10px;font-size:12.5px;cursor:pointer">#${k + 1} ${esc(lbl)} ✕</span>`;
+  }).join('') + (selectedIdxs.length ? `<span onclick="clearSel()" style="font-size:12.5px;color:#2563eb;cursor:pointer;padding:3px 6px">Clear all</span>` : '');
+}
+function removeSel(idx) {
+  selectedIdxs = selectedIdxs.filter(i => i !== idx);
+  const last = selectedIdxs.length ? selectedIdxs[selectedIdxs.length - 1] : null;
+  $('coilSel').value = last !== null ? String(last) : '';
+  if (last !== null) fillFromCoil(true);
+  updateScatter();
+}
+function clearSel() { selectedIdxs = []; $('coilSel').value = ''; updateScatter(); }
+
 function updateScatter() {
+  renderSelBar();
   const xk = $('xSel').value, yk = $('ySel').value;
   if (!xk || !yk) return;
   const rows = (curReg === 'All' ? data : data.filter(d => d.Regime === curReg)).filter(d => !isNaN(d[xk]) && !isNaN(d[yk]));
@@ -812,7 +831,8 @@ function updateScatter() {
       else { if (selectedIdxs.length >= 5) selectedIdxs.shift(); selectedIdxs.push(idx); }
       const lastIdx = selectedIdxs.length ? selectedIdxs[selectedIdxs.length - 1] : null;
       $('coilSel').value = lastIdx !== null ? String(lastIdx) : '';
-      if (lastIdx !== null) fillFromCoil(true); else updateScatter();
+      if (lastIdx !== null) fillFromCoil(true);
+      updateScatter();
     });
   });
 }
